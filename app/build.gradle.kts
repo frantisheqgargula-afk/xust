@@ -24,14 +24,11 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.zhou.kebiao"
+        applicationId = "com.xust.helper"
         minSdk = 26
         targetSdk = 36
-        // 每发一版都要把 versionCode 加 1：
-        // 版本号倒退的包会被系统拒装（INSTALL_FAILED_VERSION_DOWNGRADE）。
-        // 用同一张证书签的包才能覆盖升级、保住用户的课表数据。
-        versionCode = 4
-        versionName = "2.1"
+        versionCode = 11
+        versionName = "2.2.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -73,6 +70,7 @@ android {
 
 dependencies {
     implementation(libs.androidx.core.ktx)
+    implementation(libs.androidx.appcompat)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.activity.compose)
     implementation(platform(libs.androidx.compose.bom))
@@ -82,6 +80,9 @@ dependencies {
     implementation(libs.androidx.compose.material3)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.pdfbox.android)
+    implementation(libs.okhttp)
+    implementation(libs.zxing.embedded)
+    implementation(libs.alipay.sdk)
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)

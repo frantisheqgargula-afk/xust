@@ -119,4 +119,20 @@ class SlotsTest {
         assertEquals("周一", weekdayFull(1))
         assertEquals("周日", weekdayFull(7))
     }
+
+    @Test
+    fun `开启隐藏非本周课程时过滤掉不上的课`() {
+        val courses = listOf(
+            course("大学英语(3)☆", day = 1, startPeriod = 1, endPeriod = 2, startWeek = 1, endWeek = 15, weekType = WeekType.ODD),
+            course("概率论★", day = 1, startPeriod = 1, endPeriod = 4, startWeek = 2, endWeek = 16, weekType = WeekType.EVEN),
+            course("形势与政策★", day = 5, startPeriod = 1, endPeriod = 2, startWeek = 10, endWeek = 12),
+        )
+        val slots = buildSlots(courses, week = 3, hideInactive = true)
+
+        assertEquals(setOf(1 to 1), slots.keys)
+        val slot = slots.getValue(1 to 1)
+        assertEquals(listOf(0), slot.courseIndexes)
+        assertEquals(0, slot.representative)
+        assertEquals(2, slot.endPeriod)
+    }
 }

@@ -1,0 +1,57 @@
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="parcel_identity"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_parcel"
+        android:shortcutShortLabel="@string/shortcut_parcel_short"
+        android:shortcutLongLabel="@string/shortcut_parcel_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.xust.helper"
+            android:targetClass="com.zhou.kebiao.MainActivity">
+            <extra android:name="extra_shortcut_target" android:value="parcel" />
+        </intent>
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="ujing_washer"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_washer"
+        android:shortcutShortLabel="@string/shortcut_washer_short"
+        android:shortcutLongLabel="@string/shortcut_washer_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.xust.helper"
+            android:targetClass="com.zhou.kebiao.MainActivity">
+            <extra android:name="extra_shortcut_target" android:value="ujing" />
+        </intent>
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="quzhi_water"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_water"
+        android:shortcutShortLabel="@string/shortcut_water_short"
+        android:shortcutLongLabel="@string/shortcut_water_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.xust.helper"
+            android:targetClass="com.zhou.kebiao.MainActivity">
+            <extra android:name="extra_shortcut_target" android:value="quzhi" />
+        </intent>
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="chaoxing_ddl"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_homework"
+        android:shortcutShortLabel="@string/shortcut_homework_short"
+        android:shortcutLongLabel="@string/shortcut_homework_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.xust.helper"
+            android:targetClass="com.zhou.kebiao.MainActivity">
+            <extra android:name="extra_shortcut_target" android:value="homework" />
+        </intent>
+    </shortcut>
+</shortcuts>

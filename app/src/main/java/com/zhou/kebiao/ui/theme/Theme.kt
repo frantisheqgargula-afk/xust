@@ -1,44 +1,135 @@
 package com.zhou.kebiao.ui.theme
 
+import android.content.Context
+import android.os.Build
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 
-// 只做浅色：这一版的方向本身就是「暖奶油纸感」，深色不是换套配色能解决的，
-// 会变成另一套设计。也不启用 Material You 动态取色 —— 那会把强调色改成
-// 系统壁纸色，跟选定的方向不符。
-//
-// 除了自己画的组件，Material 的对话框、导航栏也会来查这套 scheme，
-// 所以 surface / surfaceContainerHigh 必须跟着换成暖色，否则弹窗会是冷的白。
+private fun buildDynamicPalette(context: Context, dark: Boolean): Pair<AppPalette, ColorScheme> {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+        val fallback = if (dark) IceBlueDarkPalette else IceBlueLightPalette
+        return fallback to fallback.toMaterialColorScheme()
+    }
+    val scheme = if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+    val base = if (dark) IceBlueDarkPalette else IceBlueLightPalette
+    val palette = base.copy(
+        isDark = dark,
+        canvas = scheme.surfaceContainerLowest.takeIf { !dark } ?: scheme.background,
+        surface = if (dark) scheme.surfaceContainer else Color.White,
+        surfaceMuted = scheme.surfaceContainerHigh,
+        navBarSurface = if (dark) scheme.surfaceContainerLow else Color.White,
+        inkPrimary = scheme.onSurface,
+        inkSecondary = scheme.onSurfaceVariant,
+        inkTertiary = scheme.outline,
+        dividerLine = scheme.outlineVariant,
+        rowLine = scheme.outlineVariant.copy(alpha = 0.65f),
+        coralSoft = scheme.primaryContainer,
+        coral = scheme.primary,
+        coralDeep = scheme.primary,
+        semanticBlue = scheme.primary,
+        nextCourseFill = scheme.primaryContainer,
+        todayBadge = scheme.primary,
+        onTodayBadge = scheme.onPrimary,
+        todayColumnTint = scheme.primaryContainer.copy(alpha = if (dark) 0.25f else 0.45f),
+        heroStart = scheme.primary,
+        heroEnd = scheme.tertiary,
+        heroOnBg = scheme.onPrimary,
+    )
+    return palette to scheme
+}
 
-private val WarmLightColors = lightColorScheme(
-    primary = SemanticBlue,
-    onPrimary = Color.White,
-    secondary = Coral,
-    onSecondary = Color.White,
-    tertiary = CoralDeep,
-    onTertiary = OnTodayBadge,
-    background = Canvas,
-    onBackground = InkPrimary,
-    surface = Surface,
-    onSurface = InkPrimary,
-    surfaceVariant = SurfaceMuted,
-    onSurfaceVariant = InkSecondary,
-    // AlertDialog 取的是 surfaceContainerHigh，不设就会是默认的冷白
-    surfaceContainerHigh = Surface,
-    surfaceContainer = Surface,
-    outline = DividerLine,
-    outlineVariant = RowLine,
-    error = ErrorRed,
-    onError = Color.White,
-    scrim = Color(0x66241F1A),
-)
+private fun AppPalette.toMaterialColorScheme(): ColorScheme = if (isDark) {
+    darkColorScheme(
+        primary = semanticBlue,
+        onPrimary = Color.White,
+        primaryContainer = nextCourseFill,
+        onPrimaryContainer = inkPrimary,
+        secondary = coral,
+        onSecondary = Color.White,
+        tertiary = coralDeep,
+        onTertiary = onTodayBadge,
+        background = canvas,
+        onBackground = inkPrimary,
+        surface = surface,
+        onSurface = inkPrimary,
+        surfaceVariant = surfaceMuted,
+        onSurfaceVariant = inkSecondary,
+        surfaceContainerHigh = surface,
+        surfaceContainer = surface,
+        outline = dividerLine,
+        outlineVariant = rowLine,
+        error = errorRed,
+        onError = Color.White,
+        scrim = Color(0x88000000),
+    )
+} else {
+    lightColorScheme(
+        primary = semanticBlue,
+        onPrimary = Color.White,
+        primaryContainer = nextCourseFill,
+        onPrimaryContainer = inkPrimary,
+        secondary = coral,
+        onSecondary = Color.White,
+        tertiary = coralDeep,
+        onTertiary = onTodayBadge,
+        background = canvas,
+        onBackground = inkPrimary,
+        surface = surface,
+        onSurface = inkPrimary,
+        surfaceVariant = surfaceMuted,
+        onSurfaceVariant = inkSecondary,
+        surfaceContainerHigh = surface,
+        surfaceContainer = surface,
+        outline = dividerLine,
+        outlineVariant = rowLine,
+        error = errorRed,
+        onError = Color.White,
+        scrim = Color(0x660F172A),
+    )
+}
 
 @Composable
-fun 课表Theme(content: @Composable () -> Unit) {
+fun 课表Theme(
+    style: AppThemeStyle = AppThemeStyle.ICE_BLUE,
+    darkMode: DarkModeOption = DarkModeOption.SYSTEM,
+    onDarkResolved: (Boolean) -> Unit = {},
+    content: @Composable () -> Unit,
+) {
+    val systemDark = isSystemInDarkTheme()
+    val dark = when (darkMode) {
+        DarkModeOption.SYSTEM -> systemDark
+        DarkModeOption.LIGHT -> false
+        DarkModeOption.DARK -> true
+    }
+    onDarkResolved(dark)
+
+    val context = LocalContext.current
+    val (palette, scheme) = when (style) {
+        AppThemeStyle.ICE_BLUE -> {
+            val p = if (dark) IceBlueDarkPalette else IceBlueLightPalette
+            p to p.toMaterialColorScheme()
+        }
+        AppThemeStyle.DYNAMIC -> buildDynamicPalette(context, dark)
+        AppThemeStyle.WARM_CREAM -> {
+            val p = if (dark) WarmCreamDarkPalette else WarmCreamLightPalette
+            p to p.toMaterialColorScheme()
+        }
+    }
+
+    if (ActivePaletteState.value != palette) {
+        ActivePaletteState.value = palette
+    }
+
     MaterialTheme(
-        colorScheme = WarmLightColors,
+        colorScheme = scheme,
         typography = Typography,
         content = content,
     )

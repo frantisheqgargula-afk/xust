@@ -1,6 +1,10 @@
 MIT License
 
-Copyright (c) 2026 z0129zy
+Copyright (c) 2026 z0129zy (timetable)
+Copyright (c) yehu-imei (linyu, 趣智校园 protocol reference)
+Copyright (c) baijuqi (ujing-mini, U净洗衣 protocol reference)
+Copyright (c) 2026 Wu Jiale (DanMo661/xuexitong-cli, 学习通只读协议参考)
+Copyright (c) 2025 shareven (shareven/parcel, 快递取件码解析与身份码跳转参考)
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

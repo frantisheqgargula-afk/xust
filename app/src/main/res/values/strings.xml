@@ -1,3 +1,22 @@
 <resources>
-    <string name="app_name">课表</string>
+    <string name="app_name">西科助手</string>
+    <string name="widget_today_label">西科今日课表</string>
+    <string name="widget_today_desc">展示今天全部课程与下一节课高亮，支持跨日与下课自动刷新</string>
+    <string name="widget_countdown_label">下节课与考试倒计时</string>
+    <string name="widget_countdown_desc">同时展示下一节课（或明日首节）以及最近一场考试的倒计时与考场</string>
+    <string name="widget_homework_label">西科学习通作业</string>
+    <string name="widget_homework_desc">展示超星学习通待交作业与截止倒计时，自动高亮 48 小时内紧急 DDL</string>
+    <string name="widget_parcel_label">西科取件码</string>
+    <string name="widget_parcel_desc">汇总全部待取快递取件码，点击直达身份码与驿站清单</string>
+    <string name="parcel_notify_service_label">西科助手取件码监听</string>
+    <string name="shortcut_parcel_short">取件亮码</string>
+    <string name="shortcut_parcel_long">快递取件与淘宝/拼多多/顺丰亮码</string>
+    <string name="shortcut_washer_short">U净查空机</string>
+    <string name="shortcut_washer_long">U净校园洗衣空闲看板</string>
+    <string name="shortcut_water_short">趣智喝水</string>
+    <string name="shortcut_water_long">趣智校园喝水/热水开阀</string>
+    <string name="shortcut_homework_short">作业 DDL</string>
+    <string name="shortcut_homework_long">学习通待交作业看板</string>
+    <string name="tile_parcel_label">西科取件亮码</string>
+    <string name="tile_water_washer_label">西科喝水/洗衣</string>
 </resources>

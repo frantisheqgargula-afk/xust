@@ -1,30 +1,34 @@
 package com.zhou.kebiao.ui.settings
+
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.material3.Switch
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
-
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
@@ -32,52 +36,80 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.getValue
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import com.zhou.kebiao.data.AppBackupManager
+import com.zhou.kebiao.notify.AutoMuteManager
 import com.zhou.kebiao.ui.AppState
 import com.zhou.kebiao.ui.UiPrefs
-import com.zhou.kebiao.ui.theme.TextTitle
+import com.zhou.kebiao.ui.components.LiquidSegmentedBar
+import com.zhou.kebiao.ui.components.LocalBottomBarClearance
+import com.zhou.kebiao.ui.components.bouncyClick
+import com.zhou.kebiao.ui.theme.AppThemeStyle
+import com.zhou.kebiao.ui.theme.Canvas
+import com.zhou.kebiao.ui.theme.Coral
+import com.zhou.kebiao.ui.theme.DarkModeOption
+import com.zhou.kebiao.ui.theme.DividerLine
+import com.zhou.kebiao.ui.theme.ElevationCard
+import com.zhou.kebiao.ui.theme.ErrorRed
+import com.zhou.kebiao.ui.theme.InkPrimary
+import com.zhou.kebiao.ui.theme.InkSecondary
+import com.zhou.kebiao.ui.theme.InkTertiary
+import com.zhou.kebiao.ui.theme.NextCourseFill
+import com.zhou.kebiao.ui.theme.RadiusCard
+import com.zhou.kebiao.ui.theme.RadiusPanel
+import com.zhou.kebiao.ui.theme.RowLine
+import com.zhou.kebiao.ui.theme.SemanticBlue
+import com.zhou.kebiao.ui.theme.ShadowSoft
+import com.zhou.kebiao.ui.theme.Surface
+import com.zhou.kebiao.ui.theme.SurfaceMuted
 import com.zhou.kebiao.ui.theme.TextBodySmall
 import com.zhou.kebiao.ui.theme.TextCaption
 import com.zhou.kebiao.ui.theme.TextItem
-import com.zhou.kebiao.ui.theme.ShadowSoft
-import com.zhou.kebiao.ui.theme.ElevationCard
-import com.zhou.kebiao.ui.theme.RadiusCard
-import com.zhou.kebiao.ui.theme.Surface
-import com.zhou.kebiao.ui.theme.Coral
-import com.zhou.kebiao.ui.theme.RadiusPanel
-import com.zhou.kebiao.ui.theme.Canvas
-import com.zhou.kebiao.ui.theme.SemanticBlue
-import com.zhou.kebiao.ui.theme.DividerLine
-import com.zhou.kebiao.ui.theme.ErrorRed
-import com.zhou.kebiao.ui.theme.InkPrimary
-import com.zhou.kebiao.ui.theme.InkTertiary
-import com.zhou.kebiao.ui.theme.RowLine
+import com.zhou.kebiao.ui.theme.TextPageTitle
+import com.zhou.kebiao.ui.theme.TextTitle
+import com.zhou.kebiao.update.AppReleaseInfo
+import com.zhou.kebiao.update.AppUpdater
+import com.zhou.kebiao.update.UpdateCheckResult
+import com.zhou.kebiao.widget.WidgetRefresher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 import kotlin.math.roundToInt
 
-/**
- * 设置页（设计文档 §7.7）：学期级的三样东西 + 课表显示密度。
- * 导入入口不在这里（在课表页顶栏），作息时间也不在这里（课表页点左侧时间栏）。
- */
 @Composable
-fun SettingsScreen(state: AppState) {
+fun SettingsScreen(
+    state: AppState,
+    onRequestSyncAll: () -> Unit = {},
+    onUpdateAvailable: (AppReleaseInfo) -> Unit = {},
+) {
     val timetable = state.timetable
     var editing by remember { mutableStateOf<SettingField?>(null) }
+    var checkingUpdate by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
 
     val context = LocalContext.current
+    val currentVersionName = remember { AppUpdater.installedVersionName(context) }
     val notificationsAllowed = NotificationManagerCompat.from(context).areNotificationsEnabled()
     val notificationPermission = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -85,27 +117,233 @@ fun SettingsScreen(state: AppState) {
         state.setClassReminder(granted)
     }
 
-    Column(Modifier.fillMaxSize().background(Canvas).verticalScroll(rememberScrollState())) {
-        SettingGroup("学期") {
-            SettingRow("学期名称", timetable.semesterName, editable = true) {
-                editing = SettingField.SEMESTER_NAME
+    val wallpaperPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val ok = state.saveWallpaper(uri)
+                Toast.makeText(
+                    context,
+                    if (ok) "课表背景图已设置" else "读取图片失败，请换一张试试",
+                    Toast.LENGTH_SHORT,
+                ).show()
             }
-            SettingRow("开学第一周周一", timetable.firstMonday, editable = true) {
-                editing = SettingField.FIRST_MONDAY
+        }
+    }
+
+    val backupExporter = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val res = withContext(Dispatchers.IO) { AppBackupManager.exportToUri(context, uri) }
+                res.onSuccess {
+                    Toast.makeText(context, "已导出全量备份（${it.files.size} 项数据）", Toast.LENGTH_LONG).show()
+                }.onFailure {
+                    Toast.makeText(context, "导出失败：${it.message ?: "请重试"}", Toast.LENGTH_LONG).show()
+                }
             }
-            SettingRow("学期总周数", "${timetable.totalWeeks} 周", editable = true, last = true) {
-                editing = SettingField.TOTAL_WEEKS
+        }
+    }
+
+    val backupImporter = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val res = withContext(Dispatchers.IO) { AppBackupManager.importFromUri(context, uri) }
+                res.onSuccess { summary ->
+                    state.reloadAllAfterRestore()
+                    Toast.makeText(
+                        context,
+                        "已恢复 ${summary.restoredFiles} 项数据与 ${summary.restoredPrefs} 项设置",
+                        Toast.LENGTH_LONG,
+                    ).show()
+                }.onFailure {
+                    Toast.makeText(context, "恢复失败：${it.message ?: "文件格式无效"}", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+
+    val hasDndPermission = AutoMuteManager.hasDndPermission(context)
+
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(Canvas)
+            .verticalScroll(rememberScrollState())
+    ) {
+        Text(
+            text = "设置",
+            style = TextPageTitle,
+            color = InkPrimary,
+            modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 2.dp),
+        )
+
+        SettingGroup("外观与主题") {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp)) {
+                Text("配色主题", style = TextItem, color = InkPrimary)
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    ThemeSwatchCard(
+                        style = AppThemeStyle.ICE_BLUE,
+                        dotA = Color(0xFF2563EB),
+                        dotB = Color(0xFFE0F2FE),
+                        selected = state.themeStyle == AppThemeStyle.ICE_BLUE,
+                        onClick = { state.updateThemeStyle(AppThemeStyle.ICE_BLUE) },
+                        modifier = Modifier.weight(1f),
+                    )
+                    ThemeSwatchCard(
+                        style = AppThemeStyle.DYNAMIC,
+                        dotA = Color(0xFF7C3AED),
+                        dotB = Color(0xFF0D9488),
+                        selected = state.themeStyle == AppThemeStyle.DYNAMIC,
+                        onClick = { state.updateThemeStyle(AppThemeStyle.DYNAMIC) },
+                        modifier = Modifier.weight(1f),
+                    )
+                    ThemeSwatchCard(
+                        style = AppThemeStyle.WARM_CREAM,
+                        dotA = Color(0xFFB85A45),
+                        dotB = Color(0xFFFBF4E7),
+                        selected = state.themeStyle == AppThemeStyle.WARM_CREAM,
+                        onClick = { state.updateThemeStyle(AppThemeStyle.WARM_CREAM) },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+
+                Spacer(Modifier.height(14.dp))
+                Text("深浅模式", style = TextItem, color = InkPrimary)
+                Spacer(Modifier.height(8.dp))
+                val darkOptions = DarkModeOption.entries
+                LiquidSegmentedBar(
+                    items = darkOptions.map { it.label },
+                    selectedIndex = darkOptions.indexOf(state.darkModeOption).coerceAtLeast(0),
+                    onSelect = { idx -> state.updateDarkMode(darkOptions[idx]) },
+                    compact = true,
+                )
+            }
+
+            HorizontalDivider(
+                color = RowLine,
+                thickness = 1.dp,
+                modifier = Modifier.padding(start = 14.dp),
+            )
+
+            SettingRow(
+                label = "课表自定义背景图",
+                value = if (state.hasWallpaper) "已设置（点击更换）" else "点击从相册选择",
+                editable = true,
+                last = !state.hasWallpaper,
+            ) {
+                wallpaperPicker.launch(arrayOf("image/*"))
+            }
+
+            if (state.hasWallpaper) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("课程卡片不透明度", style = TextItem, color = InkPrimary)
+                        Spacer(Modifier.weight(1f))
+                        Text(
+                            text = "${state.cardOpacityPercent}%",
+                            style = TextBodySmall,
+                            color = SemanticBlue,
+                        )
+                    }
+                    Slider(
+                        value = state.cardOpacityPercent.toFloat(),
+                        onValueChange = { state.updateCardOpacityPercent(it.roundToInt()) },
+                        valueRange = UiPrefs.MIN_CARD_OPACITY_PERCENT.toFloat()..
+                            UiPrefs.MAX_CARD_OPACITY_PERCENT.toFloat(),
+                        colors = SliderDefaults.colors(
+                            thumbColor = SemanticBlue,
+                            activeTrackColor = SemanticBlue,
+                            inactiveTrackColor = DividerLine,
+                        ),
+                    )
+                    Text(
+                        text = "清除课表背景图",
+                        style = TextCaption.copy(fontWeight = FontWeight.SemiBold),
+                        color = ErrorRed,
+                        modifier = Modifier
+                            .clickable {
+                                state.clearWallpaper()
+                                Toast.makeText(context, "已清除课表背景图", Toast.LENGTH_SHORT).show()
+                            }
+                            .padding(vertical = 4.dp),
+                    )
+                }
+            }
+        }
+
+        SettingGroup("教务同步与校外网络") {
+            SettingRow("一键同步西科大教务", "课表 / 成绩 / 考试", editable = true) {
+                onRequestSyncAll()
+            }
+            Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("校外 WebVPN 模式", style = TextItem, color = InkPrimary)
+                        Text(
+                            "校外无法直连教务系统时开启，经学校 WebVPN 登录",
+                            style = TextCaption,
+                            color = InkTertiary,
+                        )
+                    }
+                    Switch(
+                        checked = state.webVpnEnabled,
+                        onCheckedChange = { state.updateWebVpnEnabled(it) },
+                    )
+                }
+            }
+            HorizontalDivider(
+                color = RowLine,
+                thickness = 1.dp,
+                modifier = Modifier.padding(start = 14.dp),
+            )
+            SettingRow(
+                label = "WebVPN 入口地址",
+                value = state.webVpnUrl.removePrefix("https://").removePrefix("http://").trimEnd('/'),
+                editable = true,
+                last = true,
+            ) {
+                editing = SettingField.WEBVPN_URL
             }
         }
 
         SettingGroup("课表显示") {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("隐藏非本周课程", style = TextItem, color = InkPrimary)
+                        Text(
+                            "课表只显示当前周要上的课，隐藏灰色非本周格子",
+                            style = TextCaption,
+                            color = InkTertiary,
+                        )
+                    }
+                    Switch(
+                        checked = state.hideInactiveCourses,
+                        onCheckedChange = { state.updateHideInactiveCourses(it) },
+                    )
+                }
+            }
+            HorizontalDivider(
+                color = RowLine,
+                thickness = 1.dp,
+                modifier = Modifier.padding(start = 14.dp),
+            )
             Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("课表行高", style = TextItem, color = InkPrimary)
                     Spacer(Modifier.weight(1f))
                     Text(
                         text = "${state.gridRowHeightDp} dp",
-                        style = TextItem.copy(fontWeight = FontWeight.Normal),
+                        style = TextBodySmall,
                         color = SemanticBlue,
                     )
                 }
@@ -130,7 +368,33 @@ fun SettingsScreen(state: AppState) {
             }
         }
 
-        SettingGroup("提醒") {
+        SettingGroup("学期") {
+            SettingRow("学期名称", timetable.semesterName, editable = true) {
+                editing = SettingField.SEMESTER_NAME
+            }
+            SettingRow("开学第一周周一", timetable.firstMonday, editable = true) {
+                editing = SettingField.FIRST_MONDAY
+            }
+            SettingRow("学期总周数", "${timetable.totalWeeks} 周", editable = true, last = true) {
+                editing = SettingField.TOTAL_WEEKS
+            }
+        }
+
+        SettingGroup("桌面小组件") {
+            SettingRow("立即刷新小组件", "课表 / 倒计时 / 学习通 / 取件码", editable = true) {
+                WidgetRefresher.refreshAll(context.applicationContext)
+                Toast.makeText(context, "已刷新全部桌面小组件", Toast.LENGTH_SHORT).show()
+            }
+            Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp)) {
+                Text(
+                    text = "长按桌面空白处 → 添加小组件 → 找到「西科助手」，支持「西科今日课表」「下节课与考试倒计时」「西科学习通作业」「西科取件码」（自动适配系统深浅色）。",
+                    style = TextCaption,
+                    color = InkTertiary,
+                )
+            }
+        }
+
+        SettingGroup("提醒与实况") {
             Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
@@ -174,15 +438,149 @@ fun SettingsScreen(state: AppState) {
                     )
                 }
             }
+
+            HorizontalDivider(
+                color = RowLine,
+                thickness = 1.dp,
+                modifier = Modifier.padding(start = 14.dp),
+            )
+
+            Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("锁屏 / 顶栏实时实况窗", style = TextItem, color = InkPrimary)
+                        Text(
+                            "上课期间、课前 90 分钟与 U净洗衣运行中在锁屏和通知栏实时倒计时",
+                            style = TextCaption,
+                            color = InkTertiary,
+                        )
+                    }
+                    Switch(
+                        checked = state.liveCapsuleEnabled,
+                        onCheckedChange = { next ->
+                            if (next && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                                ContextCompat.checkSelfPermission(
+                                    context, Manifest.permission.POST_NOTIFICATIONS
+                                ) != PackageManager.PERMISSION_GRANTED
+                            ) {
+                                notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            }
+                            state.setLiveCapsule(next)
+                        },
+                    )
+                }
+            }
+
+            HorizontalDivider(
+                color = RowLine,
+                thickness = 1.dp,
+                modifier = Modifier.padding(start = 14.dp),
+            )
+
+            Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("上课自动静音 / 震动联动", style = TextItem, color = InkPrimary)
+                        Text(
+                            "上课前 2 分钟自动切换，连堂课无缝保持，下课自动恢复原铃声",
+                            style = TextCaption,
+                            color = InkTertiary,
+                        )
+                    }
+                    Switch(
+                        checked = state.autoMuteEnabled,
+                        onCheckedChange = { next ->
+                            state.setAutoMute(next)
+                            if (next && state.autoMuteSilent && !hasDndPermission) {
+                                Toast.makeText(context, "切彻底静音需授权勿扰权限，未授权将自动先用震动模式", Toast.LENGTH_LONG).show()
+                            }
+                        },
+                    )
+                }
+                if (state.autoMuteEnabled) {
+                    Spacer(Modifier.height(8.dp))
+                    LiquidSegmentedBar(
+                        items = listOf("上课时震动", "彻底静音"),
+                        selectedIndex = if (state.autoMuteSilent) 1 else 0,
+                        onSelect = { idx ->
+                            val wantSilent = idx == 1
+                            state.setAutoMuteSilentMode(wantSilent)
+                            if (wantSilent && !hasDndPermission) {
+                                AutoMuteManager.openDndSettings(context)
+                            }
+                        },
+                        compact = true,
+                    )
+                    if (state.autoMuteSilent && !hasDndPermission) {
+                        Text(
+                            text = "切换「彻底静音」需要系统勿扰权限，点此去授权（未授权时自动用震动替代）",
+                            style = TextCaption,
+                            color = SemanticBlue,
+                            modifier = Modifier
+                                .padding(top = 6.dp)
+                                .clickable { AutoMuteManager.openDndSettings(context) },
+                        )
+                    }
+                }
+            }
+        }
+
+        SettingGroup("备份与数据迁移") {
+            SettingRow("导出全部本地备份", "含课表/成绩/学习通/U净/趣智/取件码", editable = true) {
+                val stamp = LocalDate.now().format(DateTimeFormatter.BASIC_ISO_DATE)
+                backupExporter.launch("xust-helper-backup-$stamp.json")
+            }
+            SettingRow("从备份文件恢复", "从旧版升级或换机一键迁移数据", editable = true, last = true) {
+                backupImporter.launch(arrayOf("application/json", "*/*"))
+            }
         }
 
         SettingGroup("关于") {
-            SettingRow("课程数据", "只存在本机，不上传", editable = false) {}
-            // 这两行的右侧写成「去…」而不是「在…」，读起来才是指路而不是动作 ——
-            // 否则用户会去点一行点了没反应的「导入课表」
-            SettingRow("导入课表", "去「课表」页点右上角的 ＋", editable = false) {}
-            SettingRow("编辑作息时间", "去「课表」页点左侧时间栏", editable = false, last = true) {}
+            SettingRow(
+                label = "检查软件更新",
+                value = if (checkingUpdate) "正在检查…" else "当前 v$currentVersionName",
+                editable = !checkingUpdate,
+            ) {
+                if (checkingUpdate) return@SettingRow
+                scope.launch {
+                    checkingUpdate = true
+                    val res = AppUpdater.checkLatestRelease(context)
+                    checkingUpdate = false
+                    when (res) {
+                        is UpdateCheckResult.UpdateAvailable -> onUpdateAvailable(res.info)
+                        is UpdateCheckResult.UpToDate -> {
+                            val msg = if (res.note.isNotBlank()) {
+                                "${res.note}（当前 v${res.currentVersionName}）"
+                            } else {
+                                "当前已是最新版本 (v${res.currentVersionName})"
+                            }
+                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                        }
+                        is UpdateCheckResult.Error -> {
+                            Toast.makeText(context, "检查失败：${res.message}", Toast.LENGTH_LONG).show()
+                        }
+                    }
+                }
+            }
+            SettingRow(
+                label = "GitHub 发布页",
+                value = "${AppUpdater.GITHUB_OWNER}/${AppUpdater.GITHUB_REPO}",
+                editable = true,
+            ) {
+                runCatching {
+                    context.startActivity(
+                        Intent(Intent.ACTION_VIEW, Uri.parse(AppUpdater.RELEASES_PAGE_URL))
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    )
+                }
+            }
+            SettingRow("适配院校", "西安科技大学（正方新教务）", editable = false) {}
+            SettingRow("隐私说明", "不存教务密码，数据仅存本机", editable = false) {}
+            SettingRow("编辑作息时间", "去「课表」页点左侧时间栏", editable = false) {}
+            SettingRow("开源致谢 (MIT)", "timetable · linyu · ujing · xxt · parcel", editable = false, last = true) {}
         }
+
+        Spacer(Modifier.height(LocalBottomBarClearance.current + 16.dp))
     }
 
     when (editing) {
@@ -227,32 +625,92 @@ fun SettingsScreen(state: AppState) {
                 editing = null
             },
         )
+
+        SettingField.WEBVPN_URL -> InputDialog(
+            title = "WebVPN 入口地址",
+            initial = state.webVpnUrl,
+            hint = "以 http:// 或 https:// 开头，默认 ${UiPrefs.DEFAULT_WEBVPN_URL}",
+            validate = { raw ->
+                val t = raw.trim()
+                when {
+                    t.isBlank() -> null
+                    t.startsWith("http://") || t.startsWith("https://") -> null
+                    else -> "地址需以 http:// 或 https:// 开头"
+                }
+            },
+            onDismiss = { editing = null },
+            onSave = { raw ->
+                state.updateWebVpnUrl(raw.trim())
+                editing = null
+            },
+        )
     }
 }
 
-private enum class SettingField { SEMESTER_NAME, FIRST_MONDAY, TOTAL_WEEKS }
+@Composable
+private fun ThemeSwatchCard(
+    style: AppThemeStyle,
+    dotA: Color,
+    dotB: Color,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val bg by animateColorAsState(if (selected) NextCourseFill else SurfaceMuted, tween(180), label = "swatch_bg")
+    val border by animateColorAsState(if (selected) SemanticBlue else DividerLine, tween(180), label = "swatch_bd")
+    Column(
+        modifier = modifier
+            .bouncyClick(pressedScale = 0.94f, onClick = onClick)
+            .clip(RoundedCornerShape(14.dp))
+            .background(bg)
+            .border(
+                width = if (selected) 1.5.dp else 1.dp,
+                color = border,
+                shape = RoundedCornerShape(14.dp),
+            )
+            .padding(horizontal = 8.dp, vertical = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Box(Modifier.size(14.dp).clip(CircleShape).background(dotA))
+            Box(
+                Modifier
+                    .size(14.dp)
+                    .clip(CircleShape)
+                    .background(dotB)
+                    .border(0.5.dp, DividerLine, CircleShape)
+            )
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = style.label,
+            style = TextCaption.copy(
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            ),
+            color = if (selected) SemanticBlue else InkPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
 
-/**
- * 一组设置项，装在一张圆角卡里。
- *
- * 卡片是「列表类容器」：大圆角 + 暖投影（课表网格那套是小圆角、无投影，
- * 两套密度的分工见 Dimens.kt）。分组标题前面那截珊瑚短条是装饰，不承载信息。
- */
+private enum class SettingField { SEMESTER_NAME, FIRST_MONDAY, TOTAL_WEEKS, WEBVPN_URL }
+
 @Composable
 private fun SettingGroup(title: String, content: @Composable ColumnScope.() -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp)) {
         Row(
-            modifier = Modifier.padding(start = 4.dp, top = 20.dp, bottom = 8.dp),
+            modifier = Modifier.padding(start = 4.dp, top = 18.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(
                 Modifier
-                    .size(width = 3.dp, height = 10.dp)
+                    .size(width = 3.5.dp, height = 12.dp)
                     .clip(RoundedCornerShape(2.dp))
                     .background(Coral)
             )
-            Spacer(Modifier.width(6.dp))
-            Text(title, style = TextCaption, color = InkTertiary)
+            Spacer(Modifier.width(7.dp))
+            Text(title, style = TextBodySmall.copy(fontWeight = FontWeight.SemiBold), color = InkSecondary)
         }
         Column(
             modifier = Modifier
@@ -281,15 +739,15 @@ private fun SettingRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(enabled = editable, onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 13.dp),
+            .bouncyClick(enabled = editable, pressedScale = 0.985f, haptic = false, onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(label, style = TextItem, color = InkPrimary)
         Spacer(Modifier.weight(1f))
         Text(
             text = value,
-            style = TextItem.copy(fontWeight = FontWeight.Normal),
+            style = TextBodySmall,
             color = if (editable) SemanticBlue else InkTertiary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -298,7 +756,6 @@ private fun SettingRow(
             Text("  ›", style = TextItem, color = InkTertiary)
         }
     }
-    // 分隔线只在卡片内部，最后一行不画 —— 画了会贴着圆角，看着像没对齐
     if (!last) {
         HorizontalDivider(
             color = RowLine,
@@ -308,10 +765,6 @@ private fun SettingRow(
     }
 }
 
-/**
- * 改一个值的小弹窗。[validate] 返回 null 表示通过，否则是给用户看的提示。
- * 三个设置项共用一张，差别只在提示文案与校验。
- */
 @Composable
 private fun InputDialog(
     title: String,
@@ -336,12 +789,12 @@ private fun InputDialog(
                     singleLine = true,
                     textStyle = TextBodySmall,
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = DividerLine,
+                        focusedBorderColor = SemanticBlue,
                         unfocusedBorderColor = DividerLine,
                     ),
                     modifier = Modifier.fillMaxWidth(),
                 )
-                Text(hint, style = TextCaption, color = InkTertiary, modifier = Modifier.padding(top = 4.dp))
+                Text(hint, style = TextCaption, color = InkTertiary, modifier = Modifier.padding(top = 6.dp))
                 if (error != null) {
                     Text(error!!, style = TextCaption, color = ErrorRed)
                 }

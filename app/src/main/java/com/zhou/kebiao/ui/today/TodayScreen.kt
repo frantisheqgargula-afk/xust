@@ -17,68 +17,89 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Button
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.getValue
+import androidx.compose.ui.unit.sp
+import com.zhou.kebiao.chaoxing.ChaoxingHomework
+import com.zhou.kebiao.chaoxing.ChaoxingParser
 import com.zhou.kebiao.data.Course
+import com.zhou.kebiao.life.parcel.ParcelItem
+import com.zhou.kebiao.data.ExamItem
 import com.zhou.kebiao.data.PeriodTime
 import com.zhou.kebiao.data.Timetable
+import com.zhou.kebiao.data.daysUntil
 import com.zhou.kebiao.data.endOf
 import com.zhou.kebiao.data.isActiveIn
+import com.zhou.kebiao.data.partitionExams
 import com.zhou.kebiao.data.startOf
+import com.zhou.kebiao.notify.ClassLiveState
+import com.zhou.kebiao.notify.computeClassLiveState
 import com.zhou.kebiao.ui.AppState
-import com.zhou.kebiao.ui.theme.TextPageTitle
-import com.zhou.kebiao.ui.theme.TextCaption
-import com.zhou.kebiao.ui.theme.TextItem
-import com.zhou.kebiao.ui.theme.ShadowSoft
+import com.zhou.kebiao.ui.components.LocalBottomBarClearance
+import com.zhou.kebiao.ui.components.bouncyClick
+import com.zhou.kebiao.ui.theme.Canvas
 import com.zhou.kebiao.ui.theme.ElevationCard
-import com.zhou.kebiao.ui.theme.RadiusCard
-import com.zhou.kebiao.ui.theme.SemanticBlue
-import com.zhou.kebiao.ui.theme.DividerLine
+import com.zhou.kebiao.ui.theme.HeroEnd
+import com.zhou.kebiao.ui.theme.HeroOnBg
+import com.zhou.kebiao.ui.theme.HeroStart
+import com.zhou.kebiao.ui.theme.InkDisabled
 import com.zhou.kebiao.ui.theme.InkPrimary
 import com.zhou.kebiao.ui.theme.InkSecondary
 import com.zhou.kebiao.ui.theme.InkTertiary
-import com.zhou.kebiao.ui.theme.InkDisabled
-import com.zhou.kebiao.ui.theme.Canvas
 import com.zhou.kebiao.ui.theme.NextCourseFill
 import com.zhou.kebiao.ui.theme.PastCourseFill
+import com.zhou.kebiao.ui.theme.RadiusCard
+import com.zhou.kebiao.ui.theme.SemanticBlue
+import com.zhou.kebiao.ui.theme.ShadowSoft
+import com.zhou.kebiao.ui.theme.Surface
+import com.zhou.kebiao.ui.theme.TextBodySmall
+import com.zhou.kebiao.ui.theme.TextCaption
+import com.zhou.kebiao.ui.theme.TextItem
+import com.zhou.kebiao.ui.theme.TextTitle
+import com.zhou.kebiao.ui.theme.UrgentFill
+import com.zhou.kebiao.ui.theme.UrgentText
 import com.zhou.kebiao.ui.theme.courseTone
 import com.zhou.kebiao.ui.week.CourseEditHost
 import com.zhou.kebiao.ui.week.EditRequest
-import com.zhou.kebiao.ui.week.TIME_COLUMN_WIDTH
 import com.zhou.kebiao.ui.week.buildSlots
 import com.zhou.kebiao.ui.week.hhmm
 import com.zhou.kebiao.ui.week.weekdayFull
 import kotlinx.coroutines.delay
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.LocalTime
+import java.time.ZonedDateTime
 
-/**
- * 今天页（设计文档 §7.1）：全天时间轴。
- * 已结束的课整行变淡，下一节高亮，点卡片弹的弹窗与课表页是同一个（§7.3）。
- */
 @Composable
-fun TodayScreen(state: AppState) {
+fun TodayScreen(
+    state: AppState,
+    onRequestSync: () -> Unit = {},
+    onOpenExams: () -> Unit = {},
+    onOpenHomework: () -> Unit = {},
+    onOpenParcels: () -> Unit = {},
+) {
     val timetable = state.timetable
     val today = LocalDate.now()
     val todayWeek = state.todayWeek
     var edit by remember { mutableStateOf<EditRequest?>(null) }
 
-    // 「下一节」是按当前时刻算的，而 LocalTime.now() 不是状态 —— 不加这个 tick，
-    // 页面一直开着跨过下课时间，高亮不会自己跳，要等某次重组才更新。
-    // 只在今天页可见时每分钟醒一次，页面离开组合就随 LaunchedEffect 一起取消。
     var now by remember { mutableStateOf(LocalTime.now()) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -99,41 +120,92 @@ fun TodayScreen(state: AppState) {
             .sortedBy { (_, course) -> course.startPeriod }
     }
 
+    val nextIndex = todayCourses.indexOfFirst { (_, course) ->
+        val end = timetable.periods.endOf(course.endPeriod)
+        end == null || end > now
+    }
+    val remainingCount = if (nextIndex == -1) 0 else todayCourses.size - nextIndex
+
+    val nearestExam = remember(state.examSchedule.items, today) {
+        partitionExams(state.examSchedule.items, LocalDateTime.now()).first.firstOrNull()
+    }
+    val pendingHomeworks = remember(state.chaoxingState.homeworks, today) {
+        ChaoxingParser.sortHomeworksByUrgency(state.chaoxingState.pendingHomeworks, LocalDateTime.now())
+    }
+    val pendingParcels = remember(state.parcelState.items) {
+        state.parcelState.pendingItems
+    }
+    val liveClassState = remember(timetable, now, today) {
+        computeClassLiveState(timetable, ZonedDateTime.now())
+    }
+
     Column(
         Modifier
             .fillMaxSize()
             .background(Canvas)
             .verticalScroll(rememberScrollState())
     ) {
-        TodayHeader(timetable, todayWeek, today)
+        TodayHeroCard(
+            timetable = timetable,
+            todayWeek = todayWeek,
+            today = today,
+            totalToday = todayCourses.size,
+            remainingCount = remainingCount,
+        )
+
+        if (liveClassState !is ClassLiveState.Idle) {
+            TodayLiveCapsuleCard(liveClassState)
+            Spacer(Modifier.height(6.dp))
+        }
+
+        if (pendingParcels.isNotEmpty()) {
+            UpcomingParcelStrip(
+                pending = pendingParcels,
+                onClick = onOpenParcels,
+            )
+            Spacer(Modifier.height(6.dp))
+        }
+
+        if (pendingHomeworks.isNotEmpty()) {
+            UpcomingHomeworkStrip(
+                pending = pendingHomeworks,
+                now = LocalDateTime.now(),
+                onClick = onOpenHomework,
+            )
+            Spacer(Modifier.height(6.dp))
+        }
+
+        nearestExam?.let { exam ->
+            UpcomingExamStrip(exam = exam, today = today, onClick = onOpenExams)
+        }
 
         when {
             timetable.courses.isEmpty() ->
-                Hint("还没有课表。到「课表」页点右上角的 ＋ 导入一份 PDF。")
+                EmptyTodayCard(onSync = onRequestSync)
 
             todayWeek == 0 ->
-                Hint("这学期还没开始（开学第一周周一是 ${timetable.firstMonday}）。")
+                StatusCard("新学期尚未开始", "开学第一周周一是 ${timetable.firstMonday}，可在设置页调整。")
 
             todayWeek > timetable.totalWeeks ->
-                Hint("这学期已经结束（共 ${timetable.totalWeeks} 周）。")
+                StatusCard("本学期已结课", "共 ${timetable.totalWeeks} 周课程已结束，享受假期吧。")
 
             todayCourses.isEmpty() ->
-                Hint("今天没课。")
+                StatusCard("今天没有课", "自由安排学习与休息时间。")
 
             else -> {
-                // 下一节 = 第一门还没结束的课。作息时间缺失（设计文档 §5.3）时
-                // 算不出结束时间，就当它还没结束，宁可高亮也不误判成已结束。
-                val nextIndex = todayCourses.indexOfFirst { (_, course) ->
-                    val end = timetable.periods.endOf(course.endPeriod)
-                    end == null || end > now
-                }
-
+                Spacer(Modifier.height(6.dp))
                 todayCourses.forEachIndexed { index, (_, course) ->
+                    val start = timetable.periods.startOf(course.startPeriod)
+                    val end = timetable.periods.endOf(course.endPeriod)
+                    val isNext = index == nextIndex
+                    val isOngoing = isNext && start != null && end != null && !now.isBefore(start) && now.isBefore(end)
+
                     TodayRow(
                         course = course,
                         periods = timetable.periods,
                         ended = nextIndex == -1 || index < nextIndex,
-                        isNext = index == nextIndex,
+                        isNext = isNext,
+                        isOngoing = isOngoing,
                         onClick = {
                             slots[course.dayOfWeek to course.startPeriod]?.let {
                                 edit = EditRequest.SlotPick(it)
@@ -141,9 +213,9 @@ fun TodayScreen(state: AppState) {
                         },
                     )
                 }
-                Spacer(Modifier.height(12.dp))
             }
         }
+        Spacer(Modifier.height(LocalBottomBarClearance.current + 12.dp))
     }
 
     CourseEditHost(
@@ -155,36 +227,387 @@ fun TodayScreen(state: AppState) {
 }
 
 @Composable
-private fun TodayHeader(timetable: Timetable, todayWeek: Int, today: LocalDate) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 10.dp),
-        verticalAlignment = Alignment.Bottom,
-    ) {
-        Text("今天", style = TextPageTitle, color = InkPrimary)
-        Spacer(Modifier.weight(1f))
-        Text(
-            text = when {
-                todayWeek == 0 -> "学期还没开始"
-                todayWeek > timetable.totalWeeks -> "学期已结束"
-                else -> "第 $todayWeek 周 · ${weekdayFull(today.dayOfWeek.value)}"
-            },
-            style = TextCaption,
-            color = SemanticBlue,
-        )
+private fun TodayHeroCard(
+    timetable: Timetable,
+    todayWeek: Int,
+    today: LocalDate,
+    totalToday: Int,
+    remainingCount: Int,
+) {
+    val weekLabel = when {
+        todayWeek <= 0 -> "学期未开始"
+        todayWeek > timetable.totalWeeks -> "学期已结束"
+        else -> "第 $todayWeek 周 · ${weekdayFull(today.dayOfWeek.value)}"
     }
-    Text(
-        text = "${today.year} 年 ${today.monthValue} 月 ${today.dayOfMonth} 日",
-        style = TextCaption,
-        color = InkTertiary,
-        modifier = Modifier.padding(start = 12.dp, top = 2.dp, bottom = 8.dp),
-    )
-    HorizontalDivider(color = DividerLine, thickness = 1.dp)
+    val statusLine = when {
+        timetable.courses.isEmpty() -> "尚未同步课表"
+        totalToday == 0 -> "今日无课"
+        remainingCount == 0 -> "今日 $totalToday 节课已全部上完"
+        else -> "今日共 $totalToday 节 · 剩余 $remainingCount 节"
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 12.dp)
+            .shadow(4.dp, RoundedCornerShape(22.dp), ambientColor = ShadowSoft, spotColor = ShadowSoft)
+            .clip(RoundedCornerShape(22.dp))
+            .background(Brush.linearGradient(listOf(HeroStart, HeroEnd)))
+            .padding(horizontal = 18.dp, vertical = 18.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = weekLabel,
+                    style = TextCaption.copy(fontWeight = FontWeight.Medium),
+                    color = HeroOnBg.copy(alpha = 0.88f),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color.White.copy(alpha = 0.18f))
+                        .padding(horizontal = 8.dp, vertical = 3.dp),
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = "${today.monthValue} 月 ${today.dayOfMonth} 日",
+                    fontSize = 26.sp,
+                    lineHeight = 32.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = HeroOnBg,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = statusLine,
+                    style = TextBodySmall,
+                    color = HeroOnBg.copy(alpha = 0.90f),
+                )
+            }
+
+            if (totalToday > 0) {
+                Column(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(Color.White.copy(alpha = 0.16f))
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(
+                        text = "$remainingCount",
+                        fontSize = 26.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = HeroOnBg,
+                    )
+                    Text(
+                        text = "待上课程",
+                        style = TextCaption,
+                        color = HeroOnBg.copy(alpha = 0.88f),
+                    )
+                }
+            }
+        }
+    }
 }
 
 @Composable
-private fun Hint(text: String) {
-    Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
-        Text(text, style = TextCaption, color = InkTertiary)
+private fun UpcomingParcelStrip(
+    pending: List<ParcelItem>,
+    onClick: () -> Unit,
+) {
+    val first = pending.first()
+    val codePreview = pending.take(2).joinToString(" · ") { it.code } +
+        if (pending.size > 2) " 等" else ""
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 2.dp)
+            .bouncyClick(pressedScale = 0.975f, onClick = onClick)
+            .shadow(ElevationCard, RoundedCornerShape(16.dp), ambientColor = ShadowSoft, spotColor = ShadowSoft)
+            .clip(RoundedCornerShape(16.dp))
+            .background(Surface)
+            .padding(horizontal = 14.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = "待取 ${pending.size} 件",
+            style = TextCaption.copy(fontWeight = FontWeight.Bold),
+            color = SemanticBlue,
+            modifier = Modifier
+                .clip(RoundedCornerShape(8.dp))
+                .background(NextCourseFill)
+                .padding(horizontal = 8.dp, vertical = 3.dp),
+        )
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = "取件码 · $codePreview",
+                style = TextItem,
+                color = InkPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = "${first.station} · 点此查看并一键亮身份码",
+                style = TextCaption,
+                color = InkTertiary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Text("›", style = TextTitle, color = InkTertiary)
+    }
+}
+
+@Composable
+private fun UpcomingHomeworkStrip(
+    pending: List<ChaoxingHomework>,
+    now: LocalDateTime,
+    onClick: () -> Unit,
+) {
+    val first = pending.first()
+    val urgent = first.isOverdue(now) || first.isUrgent(now)
+    val badge = first.countdownBadge(now)
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 2.dp)
+            .bouncyClick(pressedScale = 0.975f, onClick = onClick)
+            .shadow(ElevationCard, RoundedCornerShape(16.dp), ambientColor = ShadowSoft, spotColor = ShadowSoft)
+            .clip(RoundedCornerShape(16.dp))
+            .background(Surface)
+            .padding(horizontal = 14.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = badge,
+            style = TextCaption.copy(fontWeight = FontWeight.Bold),
+            color = if (urgent) UrgentText else SemanticBlue,
+            modifier = Modifier
+                .clip(RoundedCornerShape(8.dp))
+                .background(if (urgent) UrgentFill else NextCourseFill)
+                .padding(horizontal = 8.dp, vertical = 3.dp),
+        )
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = "待交作业 (${pending.size}) · ${first.title}",
+                style = TextItem,
+                color = InkPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = buildString {
+                    append(first.courseName)
+                    if (first.deadlineText.isNotBlank()) append(" · 截止 ").append(first.deadlineText)
+                },
+                style = TextCaption,
+                color = InkTertiary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Text("›", style = TextTitle, color = InkTertiary)
+    }
+}
+
+@Composable
+private fun UpcomingExamStrip(
+    exam: ExamItem,
+    today: LocalDate,
+    onClick: () -> Unit,
+) {
+    val days = exam.daysUntil(today)
+    val badge = when {
+        days == null -> "待考"
+        days <= 0L -> "今天考试"
+        days == 1L -> "明天考试"
+        else -> "剩 $days 天"
+    }
+    val urgent = days != null && days <= 3L
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 2.dp)
+            .bouncyClick(pressedScale = 0.975f, onClick = onClick)
+            .shadow(ElevationCard, RoundedCornerShape(16.dp), ambientColor = ShadowSoft, spotColor = ShadowSoft)
+            .clip(RoundedCornerShape(16.dp))
+            .background(Surface)
+            .padding(horizontal = 14.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = badge,
+            style = TextCaption.copy(fontWeight = FontWeight.Bold),
+            color = if (urgent) UrgentText else SemanticBlue,
+            modifier = Modifier
+                .clip(RoundedCornerShape(8.dp))
+                .background(if (urgent) UrgentFill else NextCourseFill)
+                .padding(horizontal = 8.dp, vertical = 3.dp),
+        )
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = "最近考试 · ${exam.courseName}",
+                style = TextItem,
+                color = InkPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (exam.location.isNotBlank() || exam.dateIso.isNotBlank()) {
+                Text(
+                    text = buildString {
+                        if (exam.dateIso.isNotBlank()) append(exam.dateIso)
+                        if (exam.startTime.isNotBlank()) append(" ").append(exam.startTime)
+                        if (exam.location.isNotBlank()) {
+                            if (isNotEmpty()) append(" · ")
+                            append(exam.location)
+                        }
+                    },
+                    style = TextCaption,
+                    color = InkTertiary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        Text("›", style = TextTitle, color = InkTertiary)
+    }
+}
+
+@Composable
+private fun TodayLiveCapsuleCard(state: ClassLiveState) {
+    when (state) {
+        is ClassLiveState.Ongoing -> {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 2.dp)
+                    .shadow(ElevationCard, RoundedCornerShape(16.dp), ambientColor = ShadowSoft, spotColor = ShadowSoft)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(NextCourseFill)
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = "● 正在上课",
+                        style = TextCaption.copy(fontWeight = FontWeight.Bold),
+                        color = Color.White,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(SemanticBlue)
+                            .padding(horizontal = 8.dp, vertical = 3.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = "${state.courseName} · @${state.location}",
+                        style = TextItem,
+                        color = InkPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        text = "剩 ${state.remainMinutes}m",
+                        style = TextCaption.copy(fontWeight = FontWeight.Bold),
+                        color = SemanticBlue,
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                LinearProgressIndicator(
+                    progress = { state.progressPercent / 100f },
+                    modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(4.dp)),
+                    color = SemanticBlue,
+                    trackColor = Surface,
+                )
+            }
+        }
+        is ClassLiveState.Upcoming -> {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 2.dp)
+                    .shadow(ElevationCard, RoundedCornerShape(16.dp), ambientColor = ShadowSoft, spotColor = ShadowSoft)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(NextCourseFill)
+                    .padding(horizontal = 14.dp, vertical = 11.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "即将上课",
+                    style = TextCaption.copy(fontWeight = FontWeight.Bold),
+                    color = SemanticBlue,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Surface)
+                        .padding(horizontal = 8.dp, vertical = 3.dp),
+                )
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = "${state.courseName} · @${state.location}",
+                        style = TextItem,
+                        color = InkPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = "${state.minutesUntil} 分钟后开始（锁屏实况窗已同步）",
+                        style = TextCaption,
+                        color = InkSecondary,
+                    )
+                }
+            }
+        }
+        ClassLiveState.Idle -> Unit
+    }
+}
+
+@Composable
+private fun EmptyTodayCard(onSync: () -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 14.dp)
+            .shadow(ElevationCard, RoundedCornerShape(RadiusCard), ambientColor = ShadowSoft, spotColor = ShadowSoft)
+            .clip(RoundedCornerShape(RadiusCard))
+            .background(Surface)
+            .padding(22.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text("欢迎使用西科助手", style = TextTitle, color = InkPrimary)
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = "登录西安科技大学统一认证后，可一键同步本学期课表、历年成绩与考试安排。",
+            style = TextBodySmall,
+            color = InkSecondary,
+        )
+        Spacer(Modifier.height(14.dp))
+        Button(onClick = onSync) {
+            Text("同步西科大教务", style = TextItem)
+        }
+    }
+}
+
+@Composable
+private fun StatusCard(title: String, subtitle: String) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 14.dp)
+            .shadow(ElevationCard, RoundedCornerShape(RadiusCard), ambientColor = ShadowSoft, spotColor = ShadowSoft)
+            .clip(RoundedCornerShape(RadiusCard))
+            .background(Surface)
+            .padding(20.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(title, style = TextTitle, color = InkPrimary)
+        Spacer(Modifier.height(4.dp))
+        Text(subtitle, style = TextBodySmall, color = InkTertiary)
     }
 }
 
@@ -194,80 +617,96 @@ private fun TodayRow(
     periods: List<PeriodTime>,
     ended: Boolean,
     isNext: Boolean,
+    isOngoing: Boolean,
     onClick: () -> Unit,
 ) {
     val start = periods.startOf(course.startPeriod)?.let(::hhmm) ?: "—"
     val end = periods.endOf(course.endPeriod)?.let(::hhmm) ?: "—"
-    // 卡片底用课程自己的浅色，左侧色条用同色系的深色 ——
-    //「浅底 + 深色条」是这一版卡片的基本结构。
     val tone = courseTone(course)
     val bar = when {
         isNext -> SemanticBlue
-        // 已结束的不再显示课程色：整块退成中性，视觉上「退到后面去」
         ended -> InkDisabled
         else -> tone.bar
     }
     val background = when {
         isNext -> NextCourseFill
         ended -> PastCourseFill
-        else -> tone.fill
+        else -> Surface
     }
-    val contentColor = if (isNext || ended) InkPrimary else tone.onFill
-    val subColor = if (isNext || ended) InkSecondary else tone.onFill
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 4.dp)
-            .alpha(if (ended) 0.45f else 1f),
-        verticalAlignment = Alignment.Top,
+            .padding(horizontal = 14.dp, vertical = 5.dp)
+            .alpha(if (ended) 0.50f else 1f),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(
-            modifier = Modifier.width(TIME_COLUMN_WIDTH).padding(top = 4.dp),
+            modifier = Modifier.width(50.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(1.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             Text(
                 text = start,
                 style = TextCaption.copy(
-                    fontWeight = if (isNext) FontWeight.SemiBold else FontWeight.Normal,
+                    fontWeight = if (isNext) FontWeight.Bold else FontWeight.Medium,
                 ),
-                color = if (isNext) SemanticBlue else InkSecondary,
+                color = if (isNext) SemanticBlue else InkPrimary,
             )
             Text(
                 text = end,
-                style = TextCaption.copy(
-                    fontWeight = if (isNext) FontWeight.SemiBold else FontWeight.Normal,
-                ),
-                color = if (isNext) SemanticBlue else InkSecondary,
+                style = TextCaption,
+                color = if (isNext) SemanticBlue.copy(alpha = 0.8f) else InkTertiary,
             )
         }
 
-        // IntrinsicSize.Min 让左侧色条跟着文字高度走，不用写死卡片高度。
-        // 列表类用大圆角 + 暖投影：投影是暖褐不是黑，压在奶油底上才不发脏。
+        Spacer(Modifier.width(4.dp))
+
         Row(
             modifier = Modifier
                 .weight(1f)
                 .height(IntrinsicSize.Min)
+                .bouncyClick(pressedScale = 0.975f, onClick = onClick)
                 .shadow(ElevationCard, RoundedCornerShape(RadiusCard), ambientColor = ShadowSoft, spotColor = ShadowSoft)
                 .clip(RoundedCornerShape(RadiusCard))
-                .background(background)
-                .clickable(onClick = onClick),
+                .background(background),
         ) {
             Box(Modifier.width(4.dp).fillMaxHeight().background(bar))
-            Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
-                Text(course.name, style = TextItem, color = contentColor)
+            Column(Modifier.weight(1f).padding(horizontal = 14.dp, vertical = 12.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = course.name,
+                        style = TextItem.copy(fontSize = 15.sp),
+                        color = InkPrimary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (isNext) {
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = if (isOngoing) "上课中" else "下一节",
+                            style = TextCaption.copy(fontSize = 11.sp, fontWeight = FontWeight.Bold),
+                            color = Color.White,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(SemanticBlue)
+                                .padding(horizontal = 7.dp, vertical = 2.dp),
+                        )
+                    }
+                }
+                Spacer(Modifier.height(4.dp))
                 Text(
                     text = buildString {
-                        append("@").append(course.location.ifBlank { "未排地点" })
+                        append("第${course.startPeriod}-${course.endPeriod}节")
+                        append(" · @").append(course.location.ifBlank { "未排地点" })
                         if (course.teacher.isNotBlank()) append(" · ").append(course.teacher)
                     },
                     style = TextCaption,
-                    color = subColor,
+                    color = InkSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
-                if (isNext) {
-                    Text("▸ 下一节", style = TextCaption, color = SemanticBlue)
-                }
             }
         }
     }

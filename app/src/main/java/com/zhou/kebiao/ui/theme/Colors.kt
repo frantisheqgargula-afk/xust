@@ -1,102 +1,304 @@
 package com.zhou.kebiao.ui.theme
 
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.graphics.Color
 import com.zhou.kebiao.data.Course
 
-// ── 方向：暖奶油 · 哑光低饱和 ────────────────────────────────────────────
-// 色值取自 docs/design/ 里选定的概念图（逐像素实测），不是估出来的。
-//
-// 下面几条是「先算过对比度才敢定」的，改动前请重算，否则会出现读不清的文字：
-//  · 珊瑚 #E8836F 在暖底上只有 2.43 —— 只能做色块/装饰，绝不能当文字色
-//  · 旧的强调蓝 #3B6FD4 在暖底上只有 4.35，达不到 AA(4.5)，所以换成 #35618C(5.92)
-//  · 旧的第三级灰 #999999 只有 2.60，同样不达标，换成 #8A8075(3.54)
-//  · 「非本周」药丸原本是深底白字，任何足够浅的暖灰都到不了 4.5，
-//    所以反过来做成「浅底深字」#E5E1D8 + #6B6259 = 4.58
+/**
+ * 主题风格枚举：
+ * - ICE_BLUE：清爽冰蓝（默认，对标现代 iOS / XATune 通透质感）
+ * - DYNAMIC：Material You 动态取色（Android 12+ 跟随壁纸配色）
+ * - WARM_CREAM：暖奶油经典（保留原版纸感风格）
+ */
+enum class AppThemeStyle(val label: String, val subtitle: String) {
+    ICE_BLUE("清爽冰蓝", "净白底色 + 现代通透蓝，默认推荐"),
+    DYNAMIC("动态取色", "Android 12+ 跟随系统壁纸自动配色"),
+    WARM_CREAM("暖奶油经典", "柔和纸感暖色，延续经典配色"),
+}
 
-// ── 面 ──
-
-/** 整屏基底。暖奶油。 */
-val Canvas = Color(0xFFFBF4E7)
-
-/** 列表类卡片底：比基底再亮一档，靠「更亮」浮起来而不是靠描边。 */
-val Surface = Color(0xFFFFFDF4)
-
-/** 次级面：置灰、内嵌区块。 */
-val SurfaceMuted = Color(0xFFE5E1D8)
-
-/** 底部导航条底：夹在基底与卡片之间，加一条发丝线就够分开。 */
-val NavBarSurface = Color(0xFFF8F1E0)
-
-// ── 墨（暖灰阶，不是中性灰）──
-
-val InkPrimary = Color(0xFF241F1A)
-val InkSecondary = Color(0xFF6B6259)
-
-/** 三级：提示、日期这类小字。 */
-val InkTertiary = Color(0xFF8A8075)
-
-/** 只给图标与装饰用，不承载文字信息。 */
-val InkDisabled = Color(0xFFB3AA9E)
-
-// ── 线 ──
-
-val DividerLine = Color(0xFFE8DFCC)
-
-/** 课表网格里每一节之间的横线，比 DividerLine 更淡。 */
-val RowLine = Color(0xFFEFE7D6)
-
-// ── 珊瑚：装饰专用，不用于文字 ──
-
-/** 大色块底（选中态、柔和强调）。 */
-val CoralSoft = Color(0xFFF7CFC5)
-
-/** 主装饰：色条、图标、指示条。 */
-val Coral = Color(0xFFE8836F)
-
-/** 需要承载白字时用这个（白字在其上 4.58）。 */
-val CoralDeep = Color(0xFFB85A45)
-
-// ── 语义蓝：只用于「有含义」的强调 ──
-
-/** 「▸ 下一节」「● 本周上课」、设置页可编辑值。 */
-val SemanticBlue = Color(0xFF35618C)
-
-/** 「下一节」卡片的底。 */
-val NextCourseFill = Color(0xFFCFDEEA)
-
-/** 置灰态、已经上完的课。 */
-val PastCourseFill = Color(0xFFE5E1D8)
-
-// ── 课程色：7 对（浅底 + 深条）──
-// 全部实测过：深墨正文压在每个 fill 上都有 11.4–12.5 的对比，远超 4.5；
-// 每个 bar 相对基底也都有 2.4–3.4，作为色条看得清。
-//
-// 不要加回中性暖灰：它原来的 fill 与非本周的 #E5E1D8 完全同色，
-// 于是像「形势与政策（3）★」这样散列到它的课，本周明明有课，
-// 卡片却和灰掉的「非本周」一模一样，看上去像没生效。
-// ColorsTest 有一条测试守着这个不变量。
+enum class DarkModeOption(val label: String) {
+    SYSTEM("跟随系统"),
+    LIGHT("浅色"),
+    DARK("深色"),
+}
 
 /**
- * 一门课在界面上的三个色：卡片底 [fill]、左侧色条 [bar] 与压在 [fill] 上的文字色 [onFill]。
- * 预设色都是浅底，默认深墨字；自定义色若是品牌深色，会自动换成白字。
+ * 完整语义调色板，由 [ActivePalette] 动态驱动，支持运行时一键切换主题与深浅模式。
  */
+data class AppPalette(
+    val isDark: Boolean,
+    val canvas: Color,
+    val surface: Color,
+    val surfaceMuted: Color,
+    val navBarSurface: Color,
+    val inkPrimary: Color,
+    val inkSecondary: Color,
+    val inkTertiary: Color,
+    val inkDisabled: Color,
+    val dividerLine: Color,
+    val rowLine: Color,
+    val coralSoft: Color,
+    val coral: Color,
+    val coralDeep: Color,
+    val semanticBlue: Color,
+    val nextCourseFill: Color,
+    val pastCourseFill: Color,
+    val inactiveCourseFill: Color,
+    val inactiveCourseText: Color,
+    val todayBadge: Color,
+    val onTodayBadge: Color,
+    val todayColumnTint: Color,
+    val heroStart: Color,
+    val heroEnd: Color,
+    val heroOnBg: Color,
+    val urgentFill: Color,
+    val urgentText: Color,
+    val missingFieldBackground: Color,
+    val missingFieldBorder: Color,
+    val errorRed: Color,
+    val shadowSoft: Color,
+    val shadowStrong: Color,
+    val courseTones: List<CourseTone>,
+)
+
 data class CourseTone(
     val fill: Color,
     val bar: Color,
-    val onFill: Color = InkPrimary,
+    val onFill: Color = Color(0xFF111827),
 )
 
-val CourseTones = listOf(
-    CourseTone(Color(0xFFCFDFEA), Color(0xFF6E93AE)),   // 哑光蓝
-    CourseTone(Color(0xFFF7CFC5), Color(0xFFE8836F)),   // 珊瑚
-    CourseTone(Color(0xFFCFE4E5), Color(0xFF6E9EA2)),   // 青
-    CourseTone(Color(0xFFF2D4D8), Color(0xFFC07787)),   // 玫瑰
-    CourseTone(Color(0xFFD8E0CF), Color(0xFF82956F)),   // 鼠尾草
-    CourseTone(Color(0xFFEAE0C9), Color(0xFFB39A62)),   // 沙
-    CourseTone(Color(0xFFDCD6E6), Color(0xFF8B7FA8)),   // 藕荷
+// ── 课程色板（浅色通透现代 / 深色低眩光宝石色调）──
+
+val IceLightCourseTones = listOf(
+    CourseTone(Color(0xFFE0F2FE), Color(0xFF0284C7), Color(0xFF0C4A6E)), // 天空蓝
+    CourseTone(Color(0xFFE0E7FF), Color(0xFF4F46E5), Color(0xFF312E81)), // 靛青蓝
+    CourseTone(Color(0xFFCCFBF1), Color(0xFF0D9488), Color(0xFF134E4A)), // 薄荷青
+    CourseTone(Color(0xFFDCFCE7), Color(0xFF16A34A), Color(0xFF14532D)), // 翡翠绿
+    CourseTone(Color(0xFFFEF3C7), Color(0xFFD97706), Color(0xFF78350F)), // 琥珀金
+    CourseTone(Color(0xFFFCE7F3), Color(0xFFDB2777), Color(0xFF831843)), // 樱花粉
+    CourseTone(Color(0xFFEDE9FE), Color(0xFF7C3AED), Color(0xFF4C1D95)), // 薰衣草紫
+    CourseTone(Color(0xFFFFEDD5), Color(0xFFEA580C), Color(0xFF7C2D12)), // 蜜桃橙
+    CourseTone(Color(0xFFCFFAFE), Color(0xFF0891B2), Color(0xFF164E63)), // 冰川青
+    CourseTone(Color(0xFFFFE4E6), Color(0xFFE11D48), Color(0xFF881337)), // 珊瑚玫红
 )
 
-/** 推荐色：DeepSeek / Claude 用官方品牌主色，雾粉是自定义的浅粉。 */
+val IceDarkCourseTones = listOf(
+    CourseTone(Color(0xFF15324A), Color(0xFF38BDF8), Color(0xFFE0F2FE)),
+    CourseTone(Color(0xFF1F2752), Color(0xFF818CF8), Color(0xFFE0E7FF)),
+    CourseTone(Color(0xFF133836), Color(0xFF2DD4BF), Color(0xFFCCFBF1)),
+    CourseTone(Color(0xFF153826), Color(0xFF4ADE80), Color(0xFFDCFCE7)),
+    CourseTone(Color(0xFF3F2E14), Color(0xFFFBBF24), Color(0xFFFEF3C7)),
+    CourseTone(Color(0xFF441B33), Color(0xFFF472B6), Color(0xFFFCE7F3)),
+    CourseTone(Color(0xFF2E1E4F), Color(0xFFA78BFA), Color(0xFFEDE9FE)),
+    CourseTone(Color(0xFF442414), Color(0xFFFB923C), Color(0xFFFFEDD5)),
+    CourseTone(Color(0xFF123642), Color(0xFF22D3EE), Color(0xFFCFFAFE)),
+    CourseTone(Color(0xFF451925), Color(0xFFFB7185), Color(0xFFFFE4E6)),
+)
+
+val WarmLightCourseTones = listOf(
+    CourseTone(Color(0xFFCFDFEA), Color(0xFF6E93AE), Color(0xFF241F1A)),
+    CourseTone(Color(0xFFF7CFC5), Color(0xFFE8836F), Color(0xFF241F1A)),
+    CourseTone(Color(0xFFCFE4E5), Color(0xFF6E9EA2), Color(0xFF241F1A)),
+    CourseTone(Color(0xFFF2D4D8), Color(0xFFC07787), Color(0xFF241F1A)),
+    CourseTone(Color(0xFFD8E0CF), Color(0xFF82956F), Color(0xFF241F1A)),
+    CourseTone(Color(0xFFEAE0C9), Color(0xFFB39A62), Color(0xFF241F1A)),
+    CourseTone(Color(0xFFDCD6E6), Color(0xFF8B7FA8), Color(0xFF241F1A)),
+)
+
+// ── 预设调色板 ──
+
+val IceBlueLightPalette = AppPalette(
+    isDark = false,
+    canvas = Color(0xFFF4F7FC),
+    surface = Color(0xFFFFFFFF),
+    surfaceMuted = Color(0xFFEBF0F7),
+    navBarSurface = Color(0xFFFFFFFF),
+    inkPrimary = Color(0xFF111827),
+    inkSecondary = Color(0xFF4B5563),
+    inkTertiary = Color(0xFF8B95A5),
+    inkDisabled = Color(0xFFC2CAD6),
+    dividerLine = Color(0xFFE5ECF6),
+    rowLine = Color(0xFFEDF2F9),
+    coralSoft = Color(0xFFDBEAFE),
+    coral = Color(0xFF3B82F6),
+    coralDeep = Color(0xFF1D4ED8),
+    semanticBlue = Color(0xFF2563EB),
+    nextCourseFill = Color(0xFFE8F0FE),
+    pastCourseFill = Color(0xFFF0F3F8),
+    inactiveCourseFill = Color(0xFFEEF1F6),
+    inactiveCourseText = Color(0xFF8B95A5),
+    todayBadge = Color(0xFF2563EB),
+    onTodayBadge = Color(0xFFFFFFFF),
+    todayColumnTint = Color(0xFFEEF4FF),
+    heroStart = Color(0xFF2563EB),
+    heroEnd = Color(0xFF4F8FF7),
+    heroOnBg = Color(0xFFFFFFFF),
+    urgentFill = Color(0xFFFEE2E2),
+    urgentText = Color(0xFFDC2626),
+    missingFieldBackground = Color(0xFFFEF3C7),
+    missingFieldBorder = Color(0xFFD97706),
+    errorRed = Color(0xFFDC2626),
+    shadowSoft = Color(0x140F172A),
+    shadowStrong = Color(0x260F172A),
+    courseTones = IceLightCourseTones,
+)
+
+val IceBlueDarkPalette = AppPalette(
+    isDark = true,
+    canvas = Color(0xFF0D131F),
+    surface = Color(0xFF161F30),
+    surfaceMuted = Color(0xFF202B3F),
+    navBarSurface = Color(0xFF121A28),
+    inkPrimary = Color(0xFFF1F5F9),
+    inkSecondary = Color(0xFFA8B3C5),
+    inkTertiary = Color(0xFF738096),
+    inkDisabled = Color(0xFF475569),
+    dividerLine = Color(0xFF243044),
+    rowLine = Color(0xFF1C2638),
+    coralSoft = Color(0xFF1E3A5F),
+    coral = Color(0xFF60A5FA),
+    coralDeep = Color(0xFF93C5FD),
+    semanticBlue = Color(0xFF60A5FA),
+    nextCourseFill = Color(0xFF1B2F4D),
+    pastCourseFill = Color(0xFF1A2231),
+    inactiveCourseFill = Color(0xFF1E2636),
+    inactiveCourseText = Color(0xFF738096),
+    todayBadge = Color(0xFF3B82F6),
+    onTodayBadge = Color(0xFFFFFFFF),
+    todayColumnTint = Color(0xFF142136),
+    heroStart = Color(0xFF1D4ED8),
+    heroEnd = Color(0xFF2563EB),
+    heroOnBg = Color(0xFFFFFFFF),
+    urgentFill = Color(0xFF451A1A),
+    urgentText = Color(0xFFFCA5A5),
+    missingFieldBackground = Color(0xFF3D2E14),
+    missingFieldBorder = Color(0xFFF59E0B),
+    errorRed = Color(0xFFF87171),
+    shadowSoft = Color(0x33000000),
+    shadowStrong = Color(0x55000000),
+    courseTones = IceDarkCourseTones,
+)
+
+val WarmCreamLightPalette = AppPalette(
+    isDark = false,
+    canvas = Color(0xFFFBF4E7),
+    surface = Color(0xFFFFFDF4),
+    surfaceMuted = Color(0xFFE5E1D8),
+    navBarSurface = Color(0xFFF8F1E0),
+    inkPrimary = Color(0xFF241F1A),
+    inkSecondary = Color(0xFF6B6259),
+    inkTertiary = Color(0xFF8A8075),
+    inkDisabled = Color(0xFFB3AA9E),
+    dividerLine = Color(0xFFE8DFCC),
+    rowLine = Color(0xFFEFE7D6),
+    coralSoft = Color(0xFFF7CFC5),
+    coral = Color(0xFFE8836F),
+    coralDeep = Color(0xFFB85A45),
+    semanticBlue = Color(0xFF35618C),
+    nextCourseFill = Color(0xFFCFDEEA),
+    pastCourseFill = Color(0xFFE5E1D8),
+    inactiveCourseFill = Color(0xFFE5E1D8),
+    inactiveCourseText = Color(0xFF6B6259),
+    todayBadge = Color(0xFFB85A45),
+    onTodayBadge = Color(0xFFFFFDF4),
+    todayColumnTint = Color(0xFFF5EBD8),
+    heroStart = Color(0xFFB85A45),
+    heroEnd = Color(0xFFE07A5F),
+    heroOnBg = Color(0xFFFFFDF4),
+    urgentFill = Color(0xFFF7CFC5),
+    urgentText = Color(0xFFA8412F),
+    missingFieldBackground = Color(0xFFF6E3B8),
+    missingFieldBorder = Color(0xFFB98A22),
+    errorRed = Color(0xFFA8412F),
+    shadowSoft = Color(0x1A5A4A38),
+    shadowStrong = Color(0x2E5A4A38),
+    courseTones = WarmLightCourseTones,
+)
+
+val WarmCreamDarkPalette = AppPalette(
+    isDark = true,
+    canvas = Color(0xFF1A1612),
+    surface = Color(0xFF26201B),
+    surfaceMuted = Color(0xFF332B24),
+    navBarSurface = Color(0xFF211C17),
+    inkPrimary = Color(0xFFF5EFE6),
+    inkSecondary = Color(0xFFC0B6A8),
+    inkTertiary = Color(0xFF8E8477),
+    inkDisabled = Color(0xFF5D544A),
+    dividerLine = Color(0xFF383028),
+    rowLine = Color(0xFF2E2720),
+    coralSoft = Color(0xFF4A2B24),
+    coral = Color(0xFFE8836F),
+    coralDeep = Color(0xFFF2A493),
+    semanticBlue = Color(0xFF7CA7D1),
+    nextCourseFill = Color(0xFF243447),
+    pastCourseFill = Color(0xFF2B251F),
+    inactiveCourseFill = Color(0xFF2E2822),
+    inactiveCourseText = Color(0xFF8E8477),
+    todayBadge = Color(0xFFE07A5F),
+    onTodayBadge = Color(0xFF1A1612),
+    todayColumnTint = Color(0xFF262018),
+    heroStart = Color(0xFF9E4B39),
+    heroEnd = Color(0xFFC46853),
+    heroOnBg = Color(0xFFFFFDF4),
+    urgentFill = Color(0xFF4A2420),
+    urgentText = Color(0xFFFCA5A5),
+    missingFieldBackground = Color(0xFF3F3118),
+    missingFieldBorder = Color(0xFFD9A23A),
+    errorRed = Color(0xFFF07F6B),
+    shadowSoft = Color(0x33000000),
+    shadowStrong = Color(0x55000000),
+    courseTones = IceDarkCourseTones,
+)
+
+/** 全局实时调色板状态：被任何 Composable 读取时自动触发响应式换肤。 */
+internal val ActivePaletteState = mutableStateOf(IceBlueLightPalette)
+
+val ActivePalette: AppPalette get() = ActivePaletteState.value
+
+// ── 全站兼容的响应式颜色 Token ──
+
+val Canvas: Color get() = ActivePalette.canvas
+val Surface: Color get() = ActivePalette.surface
+val SurfaceMuted: Color get() = ActivePalette.surfaceMuted
+val NavBarSurface: Color get() = ActivePalette.navBarSurface
+
+val InkPrimary: Color get() = ActivePalette.inkPrimary
+val InkSecondary: Color get() = ActivePalette.inkSecondary
+val InkTertiary: Color get() = ActivePalette.inkTertiary
+val InkDisabled: Color get() = ActivePalette.inkDisabled
+
+val DividerLine: Color get() = ActivePalette.dividerLine
+val RowLine: Color get() = ActivePalette.rowLine
+
+val CoralSoft: Color get() = ActivePalette.coralSoft
+val Coral: Color get() = ActivePalette.coral
+val CoralDeep: Color get() = ActivePalette.coralDeep
+
+val SemanticBlue: Color get() = ActivePalette.semanticBlue
+val NextCourseFill: Color get() = ActivePalette.nextCourseFill
+val PastCourseFill: Color get() = ActivePalette.pastCourseFill
+
+val InactiveCourseFill: Color get() = ActivePalette.inactiveCourseFill
+val InactiveCourseText: Color get() = ActivePalette.inactiveCourseText
+
+val TodayBadge: Color get() = ActivePalette.todayBadge
+val OnTodayBadge: Color get() = ActivePalette.onTodayBadge
+val TodayColumnTint: Color get() = ActivePalette.todayColumnTint
+
+val HeroStart: Color get() = ActivePalette.heroStart
+val HeroEnd: Color get() = ActivePalette.heroEnd
+val HeroOnBg: Color get() = ActivePalette.heroOnBg
+
+val UrgentFill: Color get() = ActivePalette.urgentFill
+val UrgentText: Color get() = ActivePalette.urgentText
+
+val MissingFieldBackground: Color get() = ActivePalette.missingFieldBackground
+val MissingFieldBorder: Color get() = ActivePalette.missingFieldBorder
+val ErrorRed: Color get() = ActivePalette.errorRed
+
+val CourseTones: List<CourseTone> get() = ActivePalette.courseTones
+
 data class RecommendedColor(val name: String, val argb: Int)
 
 val RecommendedHighlightColors = listOf(
@@ -105,21 +307,17 @@ val RecommendedHighlightColors = listOf(
     RecommendedColor("雾粉", 0xFFF0D5E0.toInt()),
 )
 
-/**
- * 取课的色调：用户自定义优先；否则按课程名散列。
- * 用 floorMod 而不是 abs —— abs(Int.MIN_VALUE) 仍是负数，会越界。
- */
 fun courseTone(name: String, customColor: Int? = null): CourseTone {
     if (customColor != null) {
         val fill = Color(customColor)
         return CourseTone(fill, barFor(fill), onFillFor(fill))
     }
-    return CourseTones[Math.floorMod(name.hashCode(), CourseTones.size)]
+    val tones = CourseTones
+    return tones[Math.floorMod(name.hashCode(), tones.size)]
 }
 
 fun courseTone(course: Course): CourseTone = courseTone(course.name, course.customColor)
 
-/** 自定义色没有预置的深色条，就把它压暗当条用。 */
 private fun barFor(fill: Color): Color = Color(
     red = (fill.red * 0.55f).coerceIn(0f, 1f),
     green = (fill.green * 0.55f).coerceIn(0f, 1f),
@@ -127,13 +325,14 @@ private fun barFor(fill: Color): Color = Color(
     alpha = 1f,
 )
 
-/** 深墨字与白字，哪个在这个底色上对比度更高就用哪个。 */
-private fun onFillFor(fill: Color): Color =
-    if (contrastRatio(fill, Color.White) > contrastRatio(fill, InkPrimary)) {
+private fun onFillFor(fill: Color): Color {
+    val darkInk = Color(0xFF111827)
+    return if (contrastRatio(fill, Color.White) > contrastRatio(fill, darkInk)) {
         Color.White
     } else {
         InkPrimary
     }
+}
 
 private fun contrastRatio(a: Color, b: Color): Float {
     val la = relativeLuminance(a)
@@ -152,21 +351,3 @@ private fun relativeLuminance(color: Color): Float {
         0.7152f * channel(color.green) +
         0.0722f * channel(color.blue)
 }
-
-// ── 状态 ──
-
-/** 本周不上：整块浅暖灰，配深灰字而不是白字。 */
-val InactiveCourseFill = Color(0xFFE5E1D8)
-val InactiveCourseText = Color(0xFF6B6259)
-
-/** 日期行里「今天」那一格。 */
-val TodayBadge = CoralDeep
-val OnTodayBadge = Color(0xFFFFFDF4)
-
-// ── 表单状态（在暖底上重新校准）──
-
-val MissingFieldBackground = Color(0xFFF6E3B8)
-val MissingFieldBorder = Color(0xFFB98A22)
-
-/** 校验不通过的红字。暖底上要偏砖红才不刺眼。 */
-val ErrorRed = Color(0xFFA8412F)

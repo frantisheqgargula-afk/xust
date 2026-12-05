@@ -1,0 +1,12 @@
+{
+  "versionCode": 11,
+  "versionName": "2.2.0",
+  "tagName": "v2.2.0",
+  "apkName": "xust-helper-v2.2.0-release.apk",
+  "apkUrl": "https://github.com/frantisheqgargula-afk/xust/releases/download/v2.2.0/xust-helper-v2.2.0-release.apk",
+  "apkSizeBytes": 18448864,
+  "sha256": "98eaec7bc4f1e9a5a04f7a1011e2e37117c05e48eaa49c7fa643fbe89bf9ed0a",
+  "htmlUrl": "https://github.com/frantisheqgargula-afk/xust/releases/tag/v2.2.0",
+  "publishedAt": "2026-12-05T14:15:00+08:00",
+  "changelog": "- 新增应用内自动检查更新（GitHub Releases + 国内加速/直连自动切换 + SHA-256 校验 + 一键覆盖安装）\n- 新增淘宝 / 菜鸟 H5 MTOP 主动同步待取件码（支持营业时间、滞留天数与自动核销已取件）\n- 新增免登录单号查物流轨迹弹窗\n- 优化快递取件与系统安装器兼容性"
+}

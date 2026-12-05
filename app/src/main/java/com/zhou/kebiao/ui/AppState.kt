@@ -1,16 +1,33 @@
 package com.zhou.kebiao.ui
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.getValue
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import com.zhou.kebiao.chaoxing.ChaoxingSavedState
+import com.zhou.kebiao.chaoxing.ChaoxingStore
 import com.zhou.kebiao.data.Course
+import com.zhou.kebiao.data.CreditPlanConfig
+import com.zhou.kebiao.data.CreditPlanStore
+import com.zhou.kebiao.life.parcel.ParcelSavedState
+import com.zhou.kebiao.life.parcel.ParcelStore
+import com.zhou.kebiao.data.ExamItem
+import com.zhou.kebiao.data.ExamSchedule
+import com.zhou.kebiao.data.ExamStore
+import com.zhou.kebiao.data.GradeBook
+import com.zhou.kebiao.data.GradeItem
+import com.zhou.kebiao.data.GradeStore
 import com.zhou.kebiao.data.Timetable
 import com.zhou.kebiao.data.TimetableStore
 import com.zhou.kebiao.data.defaultTimetable
 import com.zhou.kebiao.data.firstMondayDate
+import com.zhou.kebiao.data.mergeSyncedExams
 import com.zhou.kebiao.data.normalized
 import com.zhou.kebiao.data.weekOf
 import com.zhou.kebiao.data.withCourseAdded
@@ -20,32 +37,60 @@ import com.zhou.kebiao.data.withFirstMonday
 import com.zhou.kebiao.data.withPeriodTime
 import com.zhou.kebiao.data.withSemesterName
 import com.zhou.kebiao.data.withTotalWeeks
+import com.zhou.kebiao.notify.HomeworkReminder
 import com.zhou.kebiao.parser.ParseResult
 import com.zhou.kebiao.parser.PdfTextExtractor
 import com.zhou.kebiao.parser.TimetableParser
+import com.zhou.kebiao.ui.theme.AppThemeStyle
+import com.zhou.kebiao.ui.theme.DarkModeOption
+import com.zhou.kebiao.web.EmptyRoomCache
+import com.zhou.kebiao.web.EmptyRoomStore
+import com.zhou.kebiao.widget.WidgetRefresher
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.FileOutputStream
 import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
 
 /**
- * 全 App 唯一的状态。持有唯一的 Timetable，所有改动都经由 data 层的纯函数
- * 拿到新副本，再整份落盘 —— 没有增量写，出问题最多丢这一次改动。
- *
- * 课表永远不为 null：没导入过就是一份「课程列表为空」的默认课表。
- * 空课表用 courses.isEmpty() 判断，界面据此区分「还没有课表」与「今天没课」。
+ * 全 App 唯一的状态：管理课表、成绩与绩点、考试安排、主题外观与同步偏好。
  */
 class AppState(
     private val context: Context,
     private val store: TimetableStore,
+    private val gradeStore: GradeStore = GradeStore(File(context.filesDir, "grades.json")),
+    private val examStore: ExamStore = ExamStore(File(context.filesDir, "exams.json")),
+    private val chaoxingStore: ChaoxingStore = ChaoxingStore(File(context.filesDir, "chaoxing_state.json")),
+    private val parcelStore: ParcelStore = ParcelStore(File(context.filesDir, "parcel_state.json")),
+    private val creditPlanStore: CreditPlanStore = CreditPlanStore(File(context.filesDir, "credit_plan.json")),
+    private val emptyRoomStore: EmptyRoomStore = EmptyRoomStore(File(context.filesDir, "empty_rooms.json")),
 ) {
-    // 读进来的课表先归一化：文件可能是手改的、也可能是旧版本写坏的
     var timetable by mutableStateOf((store.load() ?: defaultTimetable()).normalized())
+        private set
+
+    var gradeBook by mutableStateOf(gradeStore.load())
+        private set
+
+    var examSchedule by mutableStateOf(examStore.load())
+        private set
+
+    var chaoxingState by mutableStateOf(chaoxingStore.load())
+        private set
+
+    var parcelState by mutableStateOf(parcelStore.load())
+        private set
+
+    var creditPlan by mutableStateOf(creditPlanStore.load())
+        private set
+
+    var emptyRoomCache by mutableStateOf(emptyRoomStore.load())
         private set
 
     private val prefs = UiPrefs(context)
 
-    /** 课表网格的行高（dp）。设置页可调，改了立刻写盘，下次启动沿用。 */
     var gridRowHeightDp by mutableIntStateOf(
         prefs.gridRowHeightDp.coerceIn(
             UiPrefs.MIN_GRID_ROW_HEIGHT_DP,
@@ -61,7 +106,6 @@ class AppState(
         gridRowHeightDp = next
     }
 
-    /** 上课前 12 分钟提醒的开关。真正的排期由 AppRoot 的 LaunchedEffect 负责。 */
     var classReminderEnabled by mutableStateOf(prefs.classReminderEnabled)
         private set
 
@@ -71,22 +115,193 @@ class AppState(
         classReminderEnabled = enabled
     }
 
-    /** 课表页正在看第几周。 */
+    var webVpnEnabled by mutableStateOf(prefs.webVpnEnabled)
+        private set
+
+    fun updateWebVpnEnabled(enabled: Boolean) {
+        if (enabled == webVpnEnabled) return
+        prefs.webVpnEnabled = enabled
+        webVpnEnabled = enabled
+    }
+
+    var webVpnUrl by mutableStateOf(prefs.webVpnUrl)
+        private set
+
+    fun updateWebVpnUrl(url: String) {
+        val clean = url.trim().ifBlank { UiPrefs.DEFAULT_WEBVPN_URL }
+        if (clean == webVpnUrl) return
+        prefs.webVpnUrl = clean
+        webVpnUrl = clean
+    }
+
+    var includeElectivesInGpa by mutableStateOf(prefs.includeElectivesInGpa)
+        private set
+
+    fun updateIncludeElectivesInGpa(include: Boolean) {
+        if (include == includeElectivesInGpa) return
+        prefs.includeElectivesInGpa = include
+        includeElectivesInGpa = include
+    }
+
+    var includeRetakeInGpa by mutableStateOf(prefs.includeRetakeInGpa)
+        private set
+
+    fun updateIncludeRetakeInGpa(include: Boolean) {
+        if (include == includeRetakeInGpa) return
+        prefs.includeRetakeInGpa = include
+        includeRetakeInGpa = include
+    }
+
+    var hideInactiveCourses by mutableStateOf(prefs.hideInactiveCourses)
+        private set
+
+    fun updateHideInactiveCourses(hide: Boolean) {
+        if (hide == hideInactiveCourses) return
+        prefs.hideInactiveCourses = hide
+        hideInactiveCourses = hide
+    }
+
+    var themeStyle by mutableStateOf(prefs.themeStyle)
+        private set
+
+    fun updateThemeStyle(style: AppThemeStyle) {
+        if (style == themeStyle) return
+        prefs.themeStyle = style
+        themeStyle = style
+    }
+
+    var darkModeOption by mutableStateOf(prefs.darkModeOption)
+        private set
+
+    fun updateDarkMode(option: DarkModeOption) {
+        if (option == darkModeOption) return
+        prefs.darkModeOption = option
+        darkModeOption = option
+    }
+
+    var cardOpacityPercent by mutableIntStateOf(
+        prefs.cardOpacityPercent.coerceIn(
+            UiPrefs.MIN_CARD_OPACITY_PERCENT,
+            UiPrefs.MAX_CARD_OPACITY_PERCENT,
+        )
+    )
+        private set
+
+    fun updateCardOpacityPercent(percent: Int) {
+        val next = percent.coerceIn(UiPrefs.MIN_CARD_OPACITY_PERCENT, UiPrefs.MAX_CARD_OPACITY_PERCENT)
+        if (next == cardOpacityPercent) return
+        prefs.cardOpacityPercent = next
+        cardOpacityPercent = next
+    }
+
+    var autoMuteEnabled by mutableStateOf(prefs.autoMuteEnabled)
+        private set
+
+    fun setAutoMute(enabled: Boolean) {
+        if (enabled == autoMuteEnabled) return
+        prefs.autoMuteEnabled = enabled
+        autoMuteEnabled = enabled
+    }
+
+    var autoMuteSilent by mutableStateOf(prefs.autoMuteSilent)
+        private set
+
+    fun setAutoMuteSilentMode(silent: Boolean) {
+        if (silent == autoMuteSilent) return
+        prefs.autoMuteSilent = silent
+        autoMuteSilent = silent
+    }
+
+    var liveCapsuleEnabled by mutableStateOf(prefs.liveCapsuleEnabled)
+        private set
+
+    fun setLiveCapsule(enabled: Boolean) {
+        if (enabled == liveCapsuleEnabled) return
+        prefs.liveCapsuleEnabled = enabled
+        liveCapsuleEnabled = enabled
+    }
+
+    /** 课表背景图变更版本号，用于驱动页面重新加载本地壁纸。 */
+    var wallpaperRevision by mutableIntStateOf(0)
+        private set
+
+    var cachedWallpaperBitmap by mutableStateOf<ImageBitmap?>(null)
+        private set
+
+    private var cachedWallpaperRev = -1
+
+    fun wallpaperFile(): File = File(context.filesDir, "timetable_bg.jpg")
+
+    val hasWallpaper: Boolean
+        get() {
+            // 读取 wallpaperRevision 以便 Compose 跟踪状态变化
+            wallpaperRevision
+            return wallpaperFile().exists()
+        }
+
+    /** 将磁盘课表壁纸解码并缓存到内存中，避免每次切回「课表」Tab 时重复解码造成掉帧。 */
+    suspend fun loadWallpaperIfNeeded(): ImageBitmap? {
+        if (cachedWallpaperRev == wallpaperRevision) return cachedWallpaperBitmap
+        val rev = wallpaperRevision
+        val decoded = withContext(Dispatchers.IO) {
+            val f = wallpaperFile()
+            if (f.exists()) {
+                runCatching { BitmapFactory.decodeFile(f.absolutePath)?.asImageBitmap() }.getOrNull()
+            } else {
+                null
+            }
+        }
+        cachedWallpaperBitmap = decoded
+        cachedWallpaperRev = rev
+        return decoded
+    }
+
+    suspend fun saveWallpaper(uri: Uri): Boolean = withContext(Dispatchers.IO) {
+        runCatching {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            context.contentResolver.openInputStream(uri)?.use {
+                BitmapFactory.decodeStream(it, null, bounds)
+            }
+            val maxDim = maxOf(bounds.outWidth, bounds.outHeight).coerceAtLeast(1)
+            var sample = 1
+            while (maxDim / sample > 1600) sample *= 2
+
+            val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+            val bitmap = context.contentResolver.openInputStream(uri)?.use {
+                BitmapFactory.decodeStream(it, null, opts)
+            } ?: return@withContext false
+
+            val target = wallpaperFile()
+            FileOutputStream(target).use { out ->
+                bitmap.compress(Bitmap.CompressFormat.JPEG, 88, out)
+            }
+            bitmap.recycle()
+            withContext(Dispatchers.Main) {
+                wallpaperRevision++
+            }
+            true
+        }.getOrDefault(false)
+    }
+
+    fun clearWallpaper() {
+        wallpaperFile().delete()
+        cachedWallpaperBitmap = null
+        cachedWallpaperRev = -1
+        wallpaperRevision++
+    }
+
     var currentWeek by mutableStateOf(
         weekOf(timetable.firstMondayDate(), LocalDate.now()).coerceIn(1, timetable.totalWeeks)
     )
         private set
 
-    /** 正在解析 PDF。界面据此盖一层进度并挡住重复点击。 */
     var importing by mutableStateOf(false)
         private set
 
-    /** 导入失败要说的一句话；由 AppRoot 弹出来，弹完置回 null。 */
     var importError by mutableStateOf<String?>(null)
 
     private val extractor: PdfTextExtractor by lazy { PdfTextExtractor(context) }
 
-    /** 今天是第几周。0 = 学期还没开始，大于总周数 = 学期已经结束。 */
     val todayWeek: Int
         get() = weekOf(timetable.firstMondayDate(), LocalDate.now())
 
@@ -100,12 +315,12 @@ class AppState(
 
     fun showPreviousWeek() = showWeek(currentWeek - 1)
 
-    // ---------- 导入 ----------
+    fun jumpToTodayWeek() {
+        showWeek(todayWeek.coerceIn(1, timetable.totalWeeks))
+    }
 
-    /**
-     * 读一份 PDF 并整份导入。失败只写 [importError]，绝不碰现有课表。
-     * 解析在 IO 线程，PDFBox 读一个 6KB 三页的文件要百毫秒级，放主线程会卡帧。
-     */
+    // ---------- 课表导入 ----------
+
     suspend fun importPdf(uri: Uri) {
         importing = true
         importError = null
@@ -122,15 +337,11 @@ class AppState(
             }
             when (val outcome = timetable.afterImport(parsed)) {
                 is ImportOutcome.Rejected -> importError = outcome.reason
-                is ImportOutcome.Applied -> save(outcome.timetable)
+                is ImportOutcome.Applied -> saveTimetable(outcome.timetable)
             }
         } catch (e: CancellationException) {
-            // 协程被取消（页面/进程正在销毁）不是「文件读不了」，要继续往外抛，
-            // 否则会把取消信号吞掉，还平白闪一个错误提示。
             throw e
-        } catch (e: Exception) {
-            // 不是 PDF、文件损坏、PDFBox 内部报错都落到这里（设计文档 §8 第一行）。
-            // 这里必须吞异常：用户只该看到「读不了」，不该看到堆栈。
+        } catch (_: Exception) {
             importError = "这个文件读不了"
         } finally {
             importing = false
@@ -141,58 +352,163 @@ class AppState(
         importError = null
     }
 
-    /**
-     * 把网页识别出来的一份课表按同样的规则写入：0 门课拒绝、不覆盖设置。
-     * 返回失败原因（成功为 null），供网页导入页决定是关页还是提示。
-     */
     fun importParsed(parsed: ParseResult): String? =
         when (val outcome = timetable.afterImport(parsed)) {
             is ImportOutcome.Rejected -> outcome.reason
             is ImportOutcome.Applied -> {
-                save(outcome.timetable)
+                saveTimetable(outcome.timetable)
                 null
             }
         }
 
-    // ---------- 编辑 ----------
+    // ---------- 课表编辑 ----------
 
-    fun addCourse(course: Course) = save(timetable.withCourseAdded(course))
+    fun addCourse(course: Course) = saveTimetable(timetable.withCourseAdded(course))
 
-    fun replaceCourse(index: Int, course: Course) = save(timetable.withCourseReplaced(index, course))
+    fun replaceCourse(index: Int, course: Course) =
+        saveTimetable(timetable.withCourseReplaced(index, course))
 
-    /** 只改高亮色，其它字段原样保留；null = 回到按课名自动。 */
     fun setCourseColor(index: Int, color: Int?) {
         val course = timetable.courses.getOrNull(index) ?: return
         if (course.customColor == color) return
         replaceCourse(index, course.copy(customColor = color))
     }
 
-    fun removeCourse(index: Int) = save(timetable.withCourseRemoved(index))
+    fun removeCourse(index: Int) = saveTimetable(timetable.withCourseRemoved(index))
 
     fun setPeriodTime(period: Int, start: String, end: String) =
-        save(timetable.withPeriodTime(period, start, end))
+        saveTimetable(timetable.withPeriodTime(period, start, end))
 
-    fun setSemesterName(name: String) = save(timetable.withSemesterName(name))
+    fun setSemesterName(name: String) = saveTimetable(timetable.withSemesterName(name))
 
-    fun setFirstMonday(iso: String) = save(timetable.withFirstMonday(iso))
+    fun setFirstMonday(iso: String) = saveTimetable(timetable.withFirstMonday(iso))
 
     fun setTotalWeeks(weeks: Int) {
-        save(timetable.withTotalWeeks(weeks))
-        // 总周数调小后，正在看的周次可能已经越界
+        saveTimetable(timetable.withTotalWeeks(weeks))
         showWeek(currentWeek)
     }
 
-    /**
-     * 先落盘、再改内存。反过来的话，磁盘写失败时界面已经显示新课表、
-     * 导入路径还会把这次失败报成「这个文件读不了」—— 内存与磁盘对不上，
-     * 提示也误导。几十条数据，主线程写几十 KB，不值得为它引入异步。
-     *
-     * 进状态前一律 [normalized]：不管是磁盘读来的还是编辑产生的，都给夹一遍，
-     * 这样「totalWeeks 为 0 就崩在启动路径上」这件事只需在一处防住。
-     */
-    private fun save(next: Timetable) {
+    // ---------- 成绩与绩点 ----------
+
+    fun replaceGrades(items: List<GradeItem>) {
+        val next = GradeBook(items = items, updatedAt = nowStamp())
+        gradeStore.save(next)
+        gradeBook = next
+    }
+
+    fun clearGrades() {
+        gradeStore.clear()
+        gradeBook = GradeBook()
+    }
+
+    // ---------- 考试安排 ----------
+
+    fun replaceSyncedExams(synced: List<ExamItem>) {
+        val merged = mergeSyncedExams(examSchedule.items, synced)
+        saveExams(ExamSchedule(items = merged, updatedAt = nowStamp()))
+    }
+
+    fun addOrUpdateExam(exam: ExamItem) {
+        val exists = examSchedule.items.any { it.id == exam.id }
+        val updated = if (exists) {
+            examSchedule.items.map { if (it.id == exam.id) exam else it }
+        } else {
+            examSchedule.items + exam
+        }
+        saveExams(examSchedule.copy(items = updated, updatedAt = nowStamp()))
+    }
+
+    fun removeExam(id: String) {
+        saveExams(examSchedule.copy(items = examSchedule.items.filterNot { it.id == id }))
+    }
+
+    fun clearExams() {
+        examStore.clear()
+        examSchedule = ExamSchedule()
+        WidgetRefresher.refreshAll(context)
+    }
+
+    // ---------- 超星学习通作业与任务点 ----------
+
+    fun updateChaoxingState(next: ChaoxingSavedState) {
+        chaoxingStore.save(next)
+        chaoxingState = next
+        HomeworkReminder.reschedule(context.applicationContext, next)
+        WidgetRefresher.refreshAll(context)
+    }
+
+    // ---------- 快递取件码 ----------
+
+    fun updateParcelState(next: ParcelSavedState) {
+        parcelStore.save(next)
+        parcelState = next
+        WidgetRefresher.refreshAll(context)
+    }
+
+    fun reloadParcelState() {
+        parcelState = parcelStore.load()
+    }
+
+    // ---------- 培养方案学分与空教室 ----------
+
+    fun updateCreditPlan(next: CreditPlanConfig) {
+        creditPlanStore.save(next)
+        creditPlan = next
+    }
+
+    fun updateEmptyRoomCache(next: EmptyRoomCache) {
+        emptyRoomStore.save(next)
+        emptyRoomCache = next
+    }
+
+    /** 恢复本地备份后重新加载全部内存状态与偏好设置。 */
+    fun reloadAllAfterRestore() {
+        timetable = (store.load() ?: defaultTimetable()).normalized()
+        gradeBook = gradeStore.load()
+        examSchedule = examStore.load()
+        chaoxingState = chaoxingStore.load()
+        parcelState = parcelStore.load()
+        creditPlan = creditPlanStore.load()
+        emptyRoomCache = emptyRoomStore.load()
+
+        gridRowHeightDp = prefs.gridRowHeightDp.coerceIn(
+            UiPrefs.MIN_GRID_ROW_HEIGHT_DP,
+            UiPrefs.MAX_GRID_ROW_HEIGHT_DP,
+        )
+        classReminderEnabled = prefs.classReminderEnabled
+        webVpnEnabled = prefs.webVpnEnabled
+        webVpnUrl = prefs.webVpnUrl
+        includeElectivesInGpa = prefs.includeElectivesInGpa
+        includeRetakeInGpa = prefs.includeRetakeInGpa
+        hideInactiveCourses = prefs.hideInactiveCourses
+        themeStyle = prefs.themeStyle
+        darkModeOption = prefs.darkModeOption
+        cardOpacityPercent = prefs.cardOpacityPercent.coerceIn(
+            UiPrefs.MIN_CARD_OPACITY_PERCENT,
+            UiPrefs.MAX_CARD_OPACITY_PERCENT,
+        )
+        autoMuteEnabled = prefs.autoMuteEnabled
+        autoMuteSilent = prefs.autoMuteSilent
+        liveCapsuleEnabled = prefs.liveCapsuleEnabled
+
+        currentWeek = weekOf(timetable.firstMondayDate(), LocalDate.now()).coerceIn(1, timetable.totalWeeks)
+        HomeworkReminder.reschedule(context.applicationContext, chaoxingState)
+        WidgetRefresher.refreshAll(context)
+    }
+
+    private fun saveTimetable(next: Timetable) {
         val safe = next.normalized()
         store.save(safe)
         timetable = safe
+        WidgetRefresher.refreshAll(context)
     }
+
+    private fun saveExams(next: ExamSchedule) {
+        examStore.save(next)
+        examSchedule = next
+        WidgetRefresher.refreshAll(context)
+    }
+
+    private fun nowStamp(): String =
+        LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))
 }

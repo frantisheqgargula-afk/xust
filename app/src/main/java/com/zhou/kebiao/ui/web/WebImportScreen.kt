@@ -15,6 +15,7 @@ import android.webkit.WebViewClient
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -54,12 +55,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.zhou.kebiao.parser.ParseResult
 import com.zhou.kebiao.parser.PdfHeader
 import com.zhou.kebiao.ui.AppState
 import com.zhou.kebiao.ui.theme.Canvas
+import com.zhou.kebiao.ui.theme.CoralDeep
+import com.zhou.kebiao.ui.theme.CoralSoft
 import com.zhou.kebiao.ui.theme.DividerLine
 import com.zhou.kebiao.ui.theme.InkPrimary
 import com.zhou.kebiao.ui.theme.InkSecondary
@@ -72,28 +76,29 @@ import com.zhou.kebiao.ui.theme.TextBodySmall
 import com.zhou.kebiao.ui.theme.TextCaption
 import com.zhou.kebiao.ui.theme.TextItem
 import com.zhou.kebiao.ui.theme.TextTitle
+import com.zhou.kebiao.web.ExamJsonParser
+import com.zhou.kebiao.web.ExamParseResult
+import com.zhou.kebiao.web.GradeJsonParser
+import com.zhou.kebiao.web.GradeParseResult
 import com.zhou.kebiao.web.KbJsonParser
 import com.zhou.kebiao.web.KbParseResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import java.io.File
 import java.util.UUID
 
-/**
- * 从教务系统导入课表。
- *
- * 登录在网页里完成：进入学校统一身份认证登录页，用户直接在学校页面上
- * 输入账号密码；App 不弹自己的登录框、不接管密码。
- * 登录后点「课表查询页」，再在课表页点「识别导入」，读正方课表 JSON 导入，不下载 PDF。
- */
+enum class SyncTarget(val label: String) {
+    TIMETABLE("课表"),
+    GRADES("成绩"),
+    EXAMS("考试"),
+}
 
-/**
- * 学校统一认证的登录页（登录后回到门户首页）。
- * state 每次随机 —— OAuth 的 state 本来就该一次一换；登录回跳时服务端会校验。
- */
-private fun buildStartUrl(): String {
+private fun buildDirectStartUrl(): String {
     val state = UUID.randomUUID().toString().replace("-", "")
     return "http://jwsso.xust.edu.cn/auth/oauth/authorize" +
         "?scope=default%2Cuser_advance%2Cuser_dept%2Cuser_group" +
@@ -103,44 +108,62 @@ private fun buildStartUrl(): String {
         "&client_id=fdf12e7e-5f8a-4c66-bbe4-ed86b98ef9ca"
 }
 
-/**
- * 正方通过学校统一认证自动登录的入口（门户「教务系统 → 打开」用的就是它）。
- * 它会拿统一认证的会话自动登录正方，然后重定向到个人课表页；
- * 直接打开课表页不会带登录，会落到正方自己的登录页 —— 之前串号就是这里来的。
- */
 private const val AUTH_URL = "http://59.74.174.150/jwglxt/auth/auth_casAuthLogin.html"
 private const val TIMETABLE_URL =
     "http://59.74.174.150/jwglxt/kbcx/xskbcx_cxXskbcxIndex.html?gnmkdm=N2151&layout=default"
 private const val JW_HOST = "59.74.174.150"
 private const val SSO_HOST = "jwsso.xust.edu.cn"
 private const val BRIDGE_NAME = "KebiaoBridge"
-private const val EXTRACT_TIMEOUT_MS = 10_000L
+private const val SYNC_TIMEOUT_MS = 25_000L
 
-/** 只把课表识别结果交回 App；页面本身不被信任做别的事。 */
 class KebiaoBridge(
-    private val onJson: (String) -> Unit,
+    private val onSyncJson: (String) -> Unit,
     private val onError: (String) -> Unit,
 ) {
     @JavascriptInterface
-    fun onKbJson(json: String) = onJson(json)
+    fun onSyncResult(json: String) = onSyncJson(json)
 
     @JavascriptInterface
-    fun onKbError(message: String) = onError(message)
+    fun onSyncError(message: String) = onError(message)
 }
 
+/**
+ * 教务一键同步页：
+ * 支持常规直连（统一认证 + 正方 CAS）与校外 WebVPN 模式；
+ * 一次登录可同时同步课表、全部成绩与绩点、当前学期考试安排。
+ */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-fun WebImportScreen(state: AppState, onClose: () -> Unit) {
+fun WebImportScreen(
+    state: AppState,
+    initialTargets: Set<SyncTarget> = setOf(SyncTarget.TIMETABLE, SyncTarget.GRADES, SyncTarget.EXAMS),
+    onClose: () -> Unit,
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+
+    var useWebVpn by remember { mutableStateOf(state.webVpnEnabled) }
+    var selectedTargets by remember { mutableStateOf(initialTargets.ifEmpty { SyncTarget.entries.toSet() }) }
     var pageUrl by remember { mutableStateOf("") }
     var pageLoading by remember { mutableStateOf(true) }
     var busy by remember { mutableStateOf(false) }
+    var busyLabel by remember { mutableStateOf("正在同步教务数据…") }
     var error by remember { mutableStateOf<String?>(null) }
     var extractToken by remember { mutableIntStateOf(0) }
     var showSwitchDialog by remember { mutableStateOf(false) }
-    var pendingTimetableJump by remember { mutableStateOf(false) }
-    val startUrl = remember { buildStartUrl() }
+    var pendingJwJump by remember { mutableStateOf(false) }
+
+    val customVpnHost = remember(state.webVpnUrl) {
+        runCatching { Uri.parse(state.webVpnUrl).host }.getOrNull().orEmpty()
+    }
+    val inJwglxt = remember(pageUrl) {
+        pageUrl.contains("/jwglxt", ignoreCase = true) &&
+            !pageUrl.contains("login_slogin", ignoreCase = true) &&
+            !pageUrl.contains("auth_casAuthLogin", ignoreCase = true)
+    }
+
+    fun startUrlFor(vpn: Boolean): String =
+        if (vpn) state.webVpnUrl else buildDirectStartUrl()
 
     val webView = remember {
         WebView(context).apply {
@@ -161,64 +184,111 @@ fun WebImportScreen(state: AppState, onClose: () -> Unit) {
         }
     }
 
-    fun runExtract() {
+    fun runSync() {
         if (busy) return
-        if (!pageUrl.contains("kbcx")) {
-            error = "请先点「课表查询页」，等课表显示出来再点识别导入"
+        if (selectedTargets.isEmpty()) {
+            error = "请至少选择一项要同步的内容（课表 / 成绩 / 考试）"
+            return
+        }
+        if (!inJwglxt) {
+            error = if (useWebVpn) {
+                "请先在 WebVPN 中登录并点进「教务系统」页面，再点一键同步"
+            } else {
+                "请先完成统一认证登录并点「进入教务」，等教务页面打开后再点一键同步"
+            }
             return
         }
         error = null
         busy = true
+        busyLabel = "正在同步 ${selectedTargets.joinToString(" / ") { it.label }}…"
         val token = ++extractToken
-        webView.evaluateJavascript(EXTRACT_JS, null)
+        val wantKb = SyncTarget.TIMETABLE in selectedTargets
+        val wantCj = SyncTarget.GRADES in selectedTargets
+        val wantKs = SyncTarget.EXAMS in selectedTargets
+        webView.evaluateJavascript(buildSyncJs(wantKb, wantCj, wantKs), null)
         scope.launch {
-            delay(EXTRACT_TIMEOUT_MS)
+            delay(SYNC_TIMEOUT_MS)
             if (token == extractToken && busy) {
                 busy = false
-                error = "识别超时，请重试"
+                error = "教务系统响应超时，请确认页面未掉线后重试"
             }
         }
     }
 
-    val bridge = remember {
+    val bridge = remember(customVpnHost) {
         KebiaoBridge(
-            onJson = { raw ->
+            onSyncJson = { raw ->
                 webView.post {
-                    if (!isSchoolHost(webView.url)) return@post
+                    if (!isAllowedSchoolHost(webView.url, customVpnHost)) return@post
                     scope.launch {
-                        val parsed = runCatching {
-                            withContext(Dispatchers.IO) { KbJsonParser.parse(raw) }
-                        }.getOrElse {
-                            KbParseResult.Failure("课表数据解析失败")
+                        val outcome = withContext(Dispatchers.IO) {
+                            processSyncBundle(raw)
                         }
                         busy = false
-                        when (parsed) {
-                            is KbParseResult.Success -> {
-                                val reason = state.importParsed(
-                                    ParseResult.Success(
-                                        PdfHeader("", "", ""),
-                                        parsed.courses,
-                                        parsed.otherCourses,
-                                    )
-                                )
-                                if (reason == null) {
-                                    Toast.makeText(
-                                        context,
-                                        "已导入 ${parsed.courses.size} 门课",
-                                        Toast.LENGTH_SHORT,
-                                    ).show()
-                                    onClose()
-                                } else {
-                                    error = reason
-                                }
-                            }
+                        val summaryParts = mutableListOf<String>()
+                        val warningParts = mutableListOf<String>()
 
-                            is KbParseResult.Failure -> {
-                                runCatching {
-                                    File(context.filesDir, "kb_debug.json").writeText(raw)
+                        outcome.timetableResult?.let { kbRes ->
+                            when (kbRes) {
+                                is KbParseResult.Success -> {
+                                    val reject = state.importParsed(
+                                        ParseResult.Success(
+                                            PdfHeader("", "", ""),
+                                            kbRes.courses,
+                                            kbRes.otherCourses,
+                                        )
+                                    )
+                                    if (reject == null) {
+                                        summaryParts += "课表 ${kbRes.courses.size} 门"
+                                    } else {
+                                        warningParts += "课表：$reject"
+                                    }
                                 }
-                                error = parsed.reason
+                                is KbParseResult.Failure -> warningParts += "课表：${kbRes.reason}"
                             }
+                        }
+
+                        outcome.gradesResult?.let { cjRes ->
+                            when (cjRes) {
+                                is GradeParseResult.Success -> {
+                                    state.replaceGrades(cjRes.items)
+                                    summaryParts += "成绩 ${cjRes.items.size} 条"
+                                }
+                                is GradeParseResult.Failure -> warningParts += "成绩：${cjRes.reason}"
+                            }
+                        }
+
+                        outcome.examsResult?.let { ksRes ->
+                            when (ksRes) {
+                                is ExamParseResult.Success -> {
+                                    state.replaceSyncedExams(ksRes.items)
+                                    summaryParts += "考试 ${ksRes.items.size} 场"
+                                }
+                                is ExamParseResult.Failure -> warningParts += "考试：${ksRes.reason}"
+                            }
+                        }
+
+                        warningParts += outcome.jsWarnings
+
+                        if (summaryParts.isNotEmpty()) {
+                            val msg = buildString {
+                                append("同步完成：").append(summaryParts.joinToString(" · "))
+                                if (warningParts.isNotEmpty()) {
+                                    append("\n部分未获取到：").append(warningParts.joinToString("；"))
+                                }
+                            }
+                            Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                            if (warningParts.isEmpty()) {
+                                onClose()
+                            } else {
+                                error = msg
+                            }
+                        } else {
+                            runCatching {
+                                File(context.filesDir, "sync_debug.json").writeText(raw)
+                            }
+                            error = warningParts.joinToString("\n")
+                                .ifBlank { "没有获取到有效数据，请先确认已在教务页面登录" }
                         }
                     }
                 }
@@ -232,27 +302,24 @@ fun WebImportScreen(state: AppState, onClose: () -> Unit) {
         )
     }
 
-    val client = remember {
+    val client = remember(customVpnHost) {
         object : WebViewClient() {
             override fun shouldOverrideUrlLoading(
                 view: WebView,
                 request: WebResourceRequest,
-            ): Boolean = !isSchoolHost(request.url.toString())
+            ): Boolean = !isAllowedSchoolHost(request.url.toString(), customVpnHost)
 
             override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
                 val current = url ?: return
                 pageUrl = current
                 pageLoading = true
-                if (pendingTimetableJump) {
+                if (pendingJwJump) {
                     when {
-                        // CAS 直接落在了课表页
-                        current.contains("kbcx") -> pendingTimetableJump = false
-                        // CAS 登录完成、URL 已经变成正方主菜单：立刻改开课表页，
-                        // 不等主菜单整页（脚本/AJAX）加载完 —— 那一页很重，会白等好几秒
+                        current.contains("kbcx") -> pendingJwJump = false
                         current.contains(JW_HOST) &&
                             !current.contains("login_slogin") &&
                             !current.contains("auth_casAuthLogin") -> {
-                            pendingTimetableJump = false
+                            pendingJwJump = false
                             view.loadUrl("$TIMETABLE_URL&_t=${System.currentTimeMillis()}")
                         }
                     }
@@ -263,14 +330,10 @@ fun WebImportScreen(state: AppState, onClose: () -> Unit) {
                 val current = url ?: return
                 pageUrl = current
                 pageLoading = false
-                if (isSsoHost(current)) {
-                    // 门户用 window.open 打开应用；WebView 默认把新窗口丢掉，
-                    // 这里改成当前页跳转，用户才能从门户点「教务系统 → 打开」。
-                    view.evaluateJavascript(PORTAL_NAV_JS, null)
-                    if (current.contains("/auth/")) {
-                        // 统一认证默认展示企业微信扫码，自动切到「账号密码」，用户在网页上输。
-                        view.evaluateJavascript(SSO_ACCOUNT_JS, null)
-                    }
+                // 门户 / WebVPN 常用 window.open 开新窗口，统一转为当前页打开
+                view.evaluateJavascript(PORTAL_NAV_JS, null)
+                if (isSsoHost(current) && current.contains("/auth/")) {
+                    view.evaluateJavascript(SSO_ACCOUNT_JS, null)
                 }
             }
 
@@ -281,7 +344,7 @@ fun WebImportScreen(state: AppState, onClose: () -> Unit) {
             ) {
                 if (request.isForMainFrame) {
                     pageLoading = false
-                    error = "网页打不开：${errorDesc.description}"
+                    error = "网页打不开：${errorDesc.description}\n如果在校外无法直连，可点右上角切换到「WebVPN」模式。"
                 }
             }
         }
@@ -298,7 +361,7 @@ fun WebImportScreen(state: AppState, onClose: () -> Unit) {
     }
 
     LaunchedEffect(Unit) {
-        webView.loadUrl(startUrl)
+        webView.loadUrl(startUrlFor(useWebVpn))
     }
 
     BackHandler {
@@ -311,9 +374,18 @@ fun WebImportScreen(state: AppState, onClose: () -> Unit) {
             .background(Canvas)
             .windowInsetsPadding(WindowInsets.safeDrawing)
     ) {
-        TopBar(
+        SyncTopBar(
             loading = pageLoading,
+            useWebVpn = useWebVpn,
             onClose = onClose,
+            onToggleMode = {
+                val next = !useWebVpn
+                useWebVpn = next
+                state.updateWebVpnEnabled(next)
+                pendingJwJump = false
+                error = null
+                webView.loadUrl(startUrlFor(next))
+            },
             onSwitchAccount = { showSwitchDialog = true },
         )
 
@@ -324,7 +396,7 @@ fun WebImportScreen(state: AppState, onClose: () -> Unit) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(Canvas.copy(alpha = 0.75f))
+                        .background(Canvas.copy(alpha = 0.78f))
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
@@ -335,22 +407,35 @@ fun WebImportScreen(state: AppState, onClose: () -> Unit) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         CircularProgressIndicator(color = SemanticBlue)
                         Spacer(Modifier.height(10.dp))
-                        Text("正在识别课表…", style = TextItem, color = InkSecondary)
+                        Text(busyLabel, style = TextItem, color = InkSecondary)
                     }
                 }
             }
         }
 
-        BottomBar(
+        SyncBottomBar(
             busy = busy,
             loading = pageLoading,
-            onOpenTimetable = {
-                error = null
-                // 走统一认证 → 正方 CAS 自动登录；URL 一变到主菜单就立刻跳课表页
-                pendingTimetableJump = true
-                webView.loadUrl(AUTH_URL)
+            useWebVpn = useWebVpn,
+            inJwglxt = inJwglxt,
+            selectedTargets = selectedTargets,
+            onToggleTarget = { target ->
+                selectedTargets = if (target in selectedTargets) {
+                    selectedTargets - target
+                } else {
+                    selectedTargets + target
+                }
             },
-            onExtract = { runExtract() },
+            onEnterJw = {
+                error = null
+                if (useWebVpn) {
+                    webView.loadUrl(state.webVpnUrl)
+                } else {
+                    pendingJwJump = true
+                    webView.loadUrl(AUTH_URL)
+                }
+            },
+            onSync = { runSync() },
         )
     }
 
@@ -358,7 +443,7 @@ fun WebImportScreen(state: AppState, onClose: () -> Unit) {
         AlertDialog(
             shape = RoundedCornerShape(RadiusPanel),
             onDismissRequest = { error = null },
-            title = { Text("没能导入", style = TextTitle) },
+            title = { Text("同步提示", style = TextTitle) },
             text = { Text(error.orEmpty(), style = TextItem) },
             confirmButton = {
                 TextButton(onClick = { error = null }) {
@@ -375,7 +460,7 @@ fun WebImportScreen(state: AppState, onClose: () -> Unit) {
             title = { Text("切换账号", style = TextTitle) },
             text = {
                 Text(
-                    "会退出统一认证和教务系统的当前登录，需要重新登录一次。",
+                    "会退出统一认证和教务系统的当前登录态，需要重新登录一次。",
                     style = TextItem,
                 )
             },
@@ -387,9 +472,9 @@ fun WebImportScreen(state: AppState, onClose: () -> Unit) {
                         webView.post {
                             webView.clearCache(true)
                             webView.clearHistory()
-                            pendingTimetableJump = false
+                            pendingJwJump = false
                             pageUrl = ""
-                            webView.loadUrl(buildStartUrl())
+                            webView.loadUrl(startUrlFor(useWebVpn))
                         }
                     }
                 }) {
@@ -406,14 +491,18 @@ fun WebImportScreen(state: AppState, onClose: () -> Unit) {
 }
 
 @Composable
-private fun TopBar(
+private fun SyncTopBar(
     loading: Boolean,
+    useWebVpn: Boolean,
     onClose: () -> Unit,
+    onToggleMode: () -> Unit,
     onSwitchAccount: () -> Unit,
 ) {
     Column(Modifier.background(SurfaceColor)) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
@@ -425,19 +514,30 @@ private fun TopBar(
                     .padding(horizontal = 8.dp, vertical = 4.dp),
             )
             Text(
-                text = "从教务系统导入",
+                text = "同步西科大教务",
                 style = TextTitle,
                 color = InkPrimary,
                 modifier = Modifier.padding(start = 4.dp),
             )
             Spacer(Modifier.weight(1f))
             Text(
+                text = if (useWebVpn) "WebVPN中" else "切WebVPN",
+                style = TextCaption.copy(fontWeight = FontWeight.SemiBold),
+                color = if (useWebVpn) CoralDeep else SemanticBlue,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(if (useWebVpn) CoralSoft else NextCourseFill)
+                    .clickable(onClick = onToggleMode)
+                    .padding(horizontal = 8.dp, vertical = 5.dp),
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(
                 text = "切换账号",
                 style = TextCaption,
-                color = SemanticBlue,
+                color = InkSecondary,
                 modifier = Modifier
                     .clickable(onClick = onSwitchAccount)
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                    .padding(horizontal = 6.dp, vertical = 6.dp),
             )
         }
         if (loading) {
@@ -453,49 +553,80 @@ private fun TopBar(
 }
 
 @Composable
-private fun BottomBar(
+private fun SyncBottomBar(
     busy: Boolean,
     loading: Boolean,
-    onOpenTimetable: () -> Unit,
-    onExtract: () -> Unit,
+    useWebVpn: Boolean,
+    inJwglxt: Boolean,
+    selectedTargets: Set<SyncTarget>,
+    onToggleTarget: (SyncTarget) -> Unit,
+    onEnterJw: () -> Unit,
+    onSync: () -> Unit,
 ) {
     Column(Modifier.background(SurfaceColor)) {
         HorizontalDivider(color = DividerLine, thickness = 1.dp)
 
-        // 步骤提示放在按钮上方：先读怎么用，再点按钮。浅蓝底 + 蓝竖条让它在
-        // 深色按钮旁边足够醒目，又比卡片轻。
+        // 同步项多选胶囊
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 10.dp, end = 10.dp, top = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("同步项：", style = TextCaption, color = InkTertiary)
+            SyncTarget.entries.forEach { target ->
+                val checked = target in selectedTargets
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (checked) NextCourseFill else Canvas)
+                        .border(
+                            width = 1.dp,
+                            color = if (checked) SemanticBlue else DividerLine,
+                            shape = RoundedCornerShape(10.dp),
+                        )
+                        .clickable(enabled = !busy) { onToggleTarget(target) }
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                ) {
+                    Text(
+                        text = (if (checked) "✓ " else "") + target.label,
+                        style = TextCaption.copy(
+                            fontWeight = if (checked) FontWeight.SemiBold else FontWeight.Normal,
+                        ),
+                        color = if (checked) SemanticBlue else InkSecondary,
+                    )
+                }
+            }
+        }
+
+        // 操作指引条
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 10.dp, end = 10.dp, top = 8.dp)
+                .padding(start = 10.dp, end = 10.dp, top = 6.dp)
                 .clip(RoundedCornerShape(10.dp))
-                .background(NextCourseFill)
-                .padding(horizontal = 10.dp, vertical = 8.dp),
+                .background(if (inJwglxt) NextCourseFill else Canvas)
+                .padding(horizontal = 10.dp, vertical = 7.dp),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
-            ) {
+            Row(modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
                 Box(
                     Modifier
                         .width(3.dp)
                         .fillMaxHeight()
                         .clip(RoundedCornerShape(2.dp))
-                        .background(SemanticBlue)
+                        .background(if (inJwglxt) SemanticBlue else CoralDeep)
                 )
                 Spacer(Modifier.width(8.dp))
-                Column {
-                    Text(
-                        text = "首先输入账号密码登录，然后可以点击课表查询页，等课表显示出来，再点识别导入",
-                        style = TextBodySmall,
-                        color = InkSecondary,
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = "学校服务器较慢，课表页加载可能要几秒，请耐心等待",
-                        style = TextCaption,
-                        color = InkSecondary,
-                    )
-                }
+                Text(
+                    text = when {
+                        inJwglxt -> "已进入正方教务系统，直接点右侧「一键同步」即可自动拉取所选数据"
+                        useWebVpn -> "WebVPN 模式：登录后在门户里点进「教务系统」，看到教务界面后点「一键同步」"
+                        else -> "1. 账号密码或企业微信扫码登录 → 2. 点「进入教务」→ 3. 点「一键同步」"
+                    },
+                    style = TextCaption,
+                    color = InkSecondary,
+                )
             }
         }
 
@@ -506,35 +637,65 @@ private fun BottomBar(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             OutlinedButton(
-                onClick = onOpenTimetable,
+                onClick = onEnterJw,
                 enabled = !busy && !loading,
                 modifier = Modifier.weight(1f),
             ) {
-                Text("课表查询页", style = TextItem)
+                Text(if (useWebVpn) "回到 WebVPN" else "进入教务", style = TextItem)
             }
             Button(
-                onClick = onExtract,
-                enabled = !busy && !loading,
-                modifier = Modifier.weight(1f),
+                onClick = onSync,
+                enabled = !busy && !loading && selectedTargets.isNotEmpty(),
+                modifier = Modifier.weight(1.2f),
             ) {
-                Text("识别导入", style = TextItem)
+                Text("一键同步", style = TextItem)
             }
         }
     }
 }
 
-private fun isSchoolHost(url: String?): Boolean {
+private data class SyncBundleOutcome(
+    val timetableResult: KbParseResult? = null,
+    val gradesResult: GradeParseResult? = null,
+    val examsResult: ExamParseResult? = null,
+    val jsWarnings: List<String> = emptyList(),
+)
+
+private fun processSyncBundle(raw: String): SyncBundleOutcome {
+    val root = runCatching { Json.parseToJsonElement(raw) as? JsonObject }.getOrNull()
+        ?: return SyncBundleOutcome(jsWarnings = listOf("同步返回格式异常"))
+
+    val warnings = mutableListOf<String>()
+    fun str(key: String): String? =
+        (root[key] as? JsonPrimitive)?.content?.takeIf { it.isNotBlank() && it != "null" }
+
+    str("kbError")?.let { warnings += "课表：$it" }
+    str("cjError")?.let { warnings += "成绩：$it" }
+    str("ksError")?.let { warnings += "考试：$it" }
+
+    val kbRes = str("kbRaw")?.let { KbJsonParser.parse(it) }
+    val cjRes = str("cjRaw")?.let { GradeJsonParser.parse(it) }
+    val ksRes = str("ksRaw")?.let { ExamJsonParser.parse(it) }
+
+    return SyncBundleOutcome(
+        timetableResult = kbRes,
+        gradesResult = cjRes,
+        examsResult = ksRes,
+        jsWarnings = warnings,
+    )
+}
+
+private fun isAllowedSchoolHost(url: String?, customVpnHost: String): Boolean {
     val host = url?.let { runCatching { Uri.parse(it).host }.getOrNull() } ?: return false
-    return host == JW_HOST || host == "xust.edu.cn" || host.endsWith(".xust.edu.cn")
+    return host == JW_HOST ||
+        host == "xust.edu.cn" ||
+        host.endsWith(".xust.edu.cn") ||
+        (customVpnHost.isNotBlank() && host.equals(customVpnHost, ignoreCase = true))
 }
 
 private fun isSsoHost(url: String?): Boolean =
     url?.let { runCatching { Uri.parse(it).host }.getOrNull() } == SSO_HOST
 
-/**
- * 门户的「打开」是 window.open 出新窗口；WebView 默认丢掉，这里改成当前页跳转，
- * 同时把 target=_blank 的链接也收进来。
- */
 private val PORTAL_NAV_JS = """
     (function(){
       if(window.__kebiaoNav) return;
@@ -551,7 +712,6 @@ private val PORTAL_NAV_JS = """
     })()
 """.trimIndent()
 
-/** 统一认证默认是企业微信扫码，自动点开「账号密码」，让用户直接在学校页面上输入。 */
 private val SSO_ACCOUNT_JS = """
     (function(){
       if(window.__kebiaoSsoAccount) return;
@@ -571,51 +731,174 @@ private val SSO_ACCOUNT_JS = """
 """.trimIndent()
 
 /**
- * 在课表页上执行：读学年/学期 → 调正方自己的课表 JSON 接口 → 把 JSON 交回 App。
- * 接口路径与参数来自正方 jwglxt 的公开前端约定（xskbcx_cxXsgrkb.html）。
+ * 在正方 jwglxt 页面（兼容直连与 WebVPN 路径前缀）内一键异步拉取课表、成绩与考试安排。
  */
-private val EXTRACT_JS = """
-    (function(){
-      function val(id){
-        var e=document.getElementById(id)
-          || document.querySelector('select[name="'+id+'"]')
-          || document.querySelector('input[name="'+id+'"]');
-        return e ? e.value : '';
-      }
-      var xnm = val('xnm'), xqm = val('xqm');
-      if(!xnm){ try{ xnm = window.xnm || ''; }catch(e){} }
-      if(!xqm){ try{ xqm = window.xqm || ''; }catch(e){} }
-      if(!xnm || !xqm){
-        KebiaoBridge.onKbError('请先在页面上选好学年和学期并查询，再点识别导入');
-        return;
-      }
-      var body = 'xnm='+encodeURIComponent(xnm)+'&xqm='+encodeURIComponent(xqm)+'&kzlx=ck&xsdm=';
-      var urls = [
-        '/jwglxt/kbcx/xskbcx_cxXsgrkb.html?gnmkdm=N2151',
-        '/jwglxt/kbcx/xskbcx_cxXskbcx.html?gnmkdm=N2151'
-      ];
-      function tryNext(i){
-        if(i >= urls.length){
-          KebiaoBridge.onKbError('教务系统没有返回课表数据，接口可能已改版');
-          return;
+private fun buildSyncJs(wantKb: Boolean, wantCj: Boolean, wantKs: Boolean): String = """
+    (async function(){
+      try {
+        var m = location.pathname.match(/^(.*?\/jwglxt)/i);
+        var base = m ? m[1] : '/jwglxt';
+
+        function postForm(path, body) {
+          return fetch(base + path, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/x-www-form-urlencoded;charset=utf-8',
+              'X-Requested-With': 'XMLHttpRequest'
+            },
+            body: body,
+            credentials: 'include'
+          }).then(function(r){ return r.text(); });
         }
-        fetch(urls[i], {
-          method:'POST',
-          headers:{
-            'Content-Type':'application/x-www-form-urlencoded;charset=utf-8',
-            'X-Requested-With':'XMLHttpRequest'
-          },
-          body:body,
-          credentials:'include'
-        }).then(function(r){ return r.text(); }).then(function(text){
-          var data = null;
-          try{ data = JSON.parse(text); }catch(e){}
-          var list = data && (data.kbList || (data.data && data.data.kbList));
-          if(list){ KebiaoBridge.onKbJson(JSON.stringify(data)); }
-          else if(text && text.indexOf('login') >= 0){ KebiaoBridge.onKbError('登录已过期，请重新登录'); }
-          else { tryNext(i + 1); }
-        }).catch(function(){ tryNext(i + 1); });
+
+        function getText(path) {
+          return fetch(base + path, { credentials: 'include' }).then(function(r){ return r.text(); });
+        }
+
+        function readDomVal(id) {
+          var e = document.getElementById(id)
+            || document.querySelector('select[name="'+id+'"]')
+            || document.querySelector('input[name="'+id+'"]');
+          return e ? (e.value || '').trim() : '';
+        }
+
+        function parseSelectedOption(html, id) {
+          try {
+            var doc = new DOMParser().parseFromString(html, 'text/html');
+            var sel = doc.getElementById(id) || doc.querySelector('select[name="'+id+'"]');
+            if (!sel) return '';
+            var opt = sel.querySelector('option[selected]') || sel.options[sel.selectedIndex];
+            return opt ? (opt.value || '').trim() : '';
+          } catch(e) { return ''; }
+        }
+
+        function fallbackTerm() {
+          var d = new Date();
+          var y = d.getFullYear(), mon = d.getMonth() + 1;
+          if (mon >= 8) return { xnm: String(y), xqm: '3' };
+          if (mon < 2) return { xnm: String(y - 1), xqm: '3' };
+          return { xnm: String(y - 1), xqm: '12' };
+        }
+
+        // 1. 动态探测菜单中的 gnmkdm，避免学校自定义模块号导致权限拒绝
+        var kbCode = 'N2151', cjCode = 'N305005', ksCode = 'N358105';
+        try {
+          var menuHtml = document.documentElement.innerHTML || '';
+          if (menuHtml.indexOf('cjcx') < 0 || menuHtml.indexOf('kscx') < 0) {
+            menuHtml += '\n' + (await getText('/xtgl/index_initMenu.html').catch(function(){ return ''; }));
+          }
+          var mKb = menuHtml.match(/clickMenu\(['"]([^'"]+)['"],\s*['"][^'"]*xskbcx/i);
+          if (mKb) kbCode = mKb[1];
+          var mCj = menuHtml.match(/clickMenu\(['"]([^'"]+)['"],\s*['"][^'"]*cjcx/i);
+          if (mCj) cjCode = mCj[1];
+          var mKs = menuHtml.match(/clickMenu\(['"]([^'"]+)['"],\s*['"][^'"]*kscx/i);
+          if (mKs) ksCode = mKs[1];
+        } catch(e) {}
+
+        // 2. 获取学年/学期（优先读当前页面，否则从课表页 HTML 读取默认选中项）
+        var xnm = readDomVal('xnm') || (window.xnm || '');
+        var xqm = readDomVal('xqm') || (window.xqm || '');
+        if (!xnm || !xqm) {
+          try {
+            var kbPageHtml = await getText('/kbcx/xskbcx_cxXskbcxIndex.html?gnmkdm=' + kbCode + '&layout=default');
+            if (!xnm) xnm = parseSelectedOption(kbPageHtml, 'xnm');
+            if (!xqm) xqm = parseSelectedOption(kbPageHtml, 'xqm');
+          } catch(e) {}
+        }
+        if (!xnm || !xqm) {
+          var fb = fallbackTerm();
+          if (!xnm) xnm = fb.xnm;
+          if (!xqm) xqm = fb.xqm;
+        }
+
+        var result = { xnm: xnm, xqm: xqm };
+
+        function isLoginHtml(text) {
+          return text && (text.indexOf('login_slogin') >= 0 || text.indexOf('用户登录') >= 0);
+        }
+
+        // 3. 拉取课表
+        if ($wantKb) {
+          var kbBody = 'xnm=' + encodeURIComponent(xnm) + '&xqm=' + encodeURIComponent(xqm) + '&kzlx=ck&xsdm=';
+          var kbPaths = [
+            '/kbcx/xskbcx_cxXsgrkb.html?gnmkdm=' + kbCode,
+            '/kbcx/xskbcx_cxXskbcx.html?gnmkdm=' + kbCode
+          ];
+          var kbOk = false;
+          for (var i = 0; i < kbPaths.length; i++) {
+            try {
+              var txt = await postForm(kbPaths[i], kbBody);
+              if (isLoginHtml(txt)) { result.kbError = '登录已过期'; break; }
+              var obj = JSON.parse(txt);
+              if (obj && (obj.kbList || (obj.data && obj.data.kbList))) {
+                result.kbRaw = txt;
+                kbOk = true;
+                break;
+              }
+            } catch(e) {}
+          }
+          if (!kbOk && !result.kbError) result.kbError = '未返回课表数据';
+        }
+
+        // 4. 拉取全部成绩（优先查历年全部，查不到再按当前学期兜底）
+        if ($wantCj) {
+          var cjPaths = [
+            '/cjcx/cjcx_cxXsgrcj.html?doType=query&gnmkdm=' + cjCode,
+            '/cjcx/cjcx_cxDgXscj.html?doType=query&gnmkdm=' + cjCode
+          ];
+          var cjBodies = [
+            'xnm=&xqm=&_search=false&queryModel.showCount=500&queryModel.currentPage=1&queryModel.sortName=&queryModel.sortOrder=asc&time=0',
+            'xnm=' + encodeURIComponent(xnm) + '&xqm=' + encodeURIComponent(xqm) + '&_search=false&queryModel.showCount=200&queryModel.currentPage=1&queryModel.sortName=&queryModel.sortOrder=asc&time=0'
+          ];
+          var cjOk = false;
+          for (var pi = 0; pi < cjPaths.length && !cjOk; pi++) {
+            for (var bi = 0; bi < cjBodies.length && !cjOk; bi++) {
+              try {
+                var txt = await postForm(cjPaths[pi], cjBodies[bi]);
+                if (isLoginHtml(txt)) { result.cjError = '登录已过期'; cjOk = true; break; }
+                var obj = JSON.parse(txt);
+                var arr = obj && (obj.items || obj.rows || (obj.data && obj.data.items));
+                if (Array.isArray(arr) && (arr.length > 0 || (pi === cjPaths.length - 1 && bi === cjBodies.length - 1))) {
+                  result.cjRaw = txt;
+                  cjOk = true;
+                }
+              } catch(e) {}
+            }
+          }
+          if (!cjOk && !result.cjError) result.cjError = '未返回成绩数据';
+        }
+
+        // 5. 拉取考试安排（优先当前学期，为空时再查全部学期兜底）
+        if ($wantKs) {
+          var ksPaths = [
+            '/kwgl/kscx_cxXsksxxIndex.html?doType=query&gnmkdm=' + ksCode,
+            '/kwgl/kscx_cxXsksxxIndex.html?doType=query&gnmkdm=N358105'
+          ];
+          var ksBodies = [
+            'xnm=' + encodeURIComponent(xnm) + '&xqm=' + encodeURIComponent(xqm) + '&ksmcdmb_id=&kch=&kc=&ksrq=&_search=false&queryModel.showCount=100&queryModel.currentPage=1&queryModel.sortName=&queryModel.sortOrder=asc&time=0',
+            'xnm=&xqm=&ksmcdmb_id=&kch=&kc=&ksrq=&_search=false&queryModel.showCount=100&queryModel.currentPage=1&queryModel.sortName=&queryModel.sortOrder=asc&time=0'
+          ];
+          var ksOk = false;
+          for (var ki = 0; ki < ksPaths.length && !ksOk; ki++) {
+            for (var kb = 0; kb < ksBodies.length && !ksOk; kb++) {
+              try {
+                var txt = await postForm(ksPaths[ki], ksBodies[kb]);
+                if (isLoginHtml(txt)) { result.ksError = '登录已过期'; ksOk = true; break; }
+                var obj = JSON.parse(txt);
+                var arr = obj && (obj.items || obj.rows || (obj.data && obj.data.items));
+                if (Array.isArray(arr) && (arr.length > 0 || (ki === ksPaths.length - 1 && kb === ksBodies.length - 1))) {
+                  result.ksRaw = txt;
+                  ksOk = true;
+                }
+              } catch(e) {}
+            }
+          }
+          if (!ksOk && !result.ksError) result.ksError = '未返回考试数据';
+        }
+
+        KebiaoBridge.onSyncResult(JSON.stringify(result));
+      } catch (err) {
+        KebiaoBridge.onSyncError('同步脚本执行失败：' + (err && err.message ? err.message : String(err)));
       }
-      tryNext(0);
-    })()
+    })();
 """.trimIndent()
