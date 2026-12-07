@@ -106,5 +106,10 @@ class AutoMuteAndCapsuleTest {
         // 倒计时超时保护：未来时刻精确等于剩余毫秒，已过时刻保底 1000ms（绝不负数）
         assertEquals(60_000L, countdownTimeoutMs(1_060_000L, 1_000_000L))
         assertEquals(1_000L, countdownTimeoutMs(900_000L, 1_000_000L))
+
+        // Android 16/17 实况胶囊短文本长度规范（<= 7 字符，最小 1 分钟）
+        assertEquals("剩35分", LiveCapsuleNotifier.formatShortChipText("剩", 35))
+        assertEquals("1分后", LiveCapsuleNotifier.formatShortChipText("", 0, "分后"))
+        assertTrue(LiveCapsuleNotifier.formatShortChipText("超长前缀测试", 123, "分钟后").length <= 7)
     }
 }

@@ -11,6 +11,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.provider.Settings
+import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
 import com.zhou.kebiao.MainActivity
 import com.zhou.kebiao.R
@@ -179,7 +181,45 @@ object LiveCapsuleNotifier {
     private const val CHANNEL_ID = "live_capsule"
     private const val ID_CLASS = 2001
     private const val ID_WASHER = 2002
+    private const val ID_TEST = 2003
     private const val REQUEST_REFRESH_ALARM = 50_001
+
+    data class PromotedTestResult(
+        val canPostPromoted: Boolean,
+        val hasPromotableCharacteristics: Boolean,
+        val posted: Boolean,
+    )
+
+    /** 检查 Android 16/17（含 OriginOS 7 原子岛）是否已允许本应用发送实况升级通知。 */
+    fun canPostPromoted(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT < 36) return false
+        val nm = context.getSystemService(NotificationManager::class.java) ?: return false
+        return runCatching { nm.canPostPromotedNotifications() }.getOrDefault(false)
+    }
+
+    /** 跳转系统「实况通知 / 实时更新 / 原子岛」单应用授权页，低版本或异常时回退应用通知设置。 */
+    fun openPromotedSettings(context: Context) {
+        if (Build.VERSION.SDK_INT >= 36) {
+            val promoIntent = Intent(Settings.ACTION_APP_NOTIFICATION_PROMOTION_SETTINGS).apply {
+                putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            if (runCatching { context.startActivity(promoIntent); true }.getOrDefault(false)) {
+                return
+            }
+        }
+        val fallback = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+            putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        runCatching { context.startActivity(fallback) }
+    }
+
+    /** 生成符合 Android 16/17 胶囊长度规范（<=7 字符）的短关键文本。 */
+    fun formatShortChipText(prefix: String, minutes: Int, suffix: String = "分"): String {
+        val m = minutes.coerceAtLeast(1)
+        return "$prefix$m$suffix".take(7)
+    }
 
     private fun ensureChannel(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
@@ -233,13 +273,17 @@ object LiveCapsuleNotifier {
                     .setUsesChronometer(true)
                     .setChronometerCountDown(true)
                     .setTimeoutAfter(countdownTimeoutMs(state.endEpochMs, nowMs))
-                    .setProgress(100, state.progressPercent, false)
                     .setOngoing(true)
                     .setOnlyAlertOnce(true)
                     .setVisibility(Notification.VISIBILITY_PUBLIC)
                     .setCategory(Notification.CATEGORY_PROGRESS)
                     .setContentIntent(pi)
-                applyPromotedOngoing(builder, "${state.remainMinutes}m")
+                applyLiveUpdateStyle(
+                    builder = builder,
+                    chipText = formatShortChipText("剩", state.remainMinutes),
+                    progressPercent = state.progressPercent,
+                    segmentColor = 0xFF2563EB.toInt(),
+                )
                 runCatching { nm.notify(ID_CLASS, builder.build()) }
             }
 
@@ -268,7 +312,12 @@ object LiveCapsuleNotifier {
                     .setVisibility(Notification.VISIBILITY_PUBLIC)
                     .setCategory(Notification.CATEGORY_EVENT)
                     .setContentIntent(pi)
-                applyPromotedOngoing(builder, "${state.minutesUntil}m")
+                applyLiveUpdateStyle(
+                    builder = builder,
+                    chipText = formatShortChipText("", state.minutesUntil, "分后"),
+                    progressPercent = null,
+                    segmentColor = 0xFF2563EB.toInt(),
+                )
                 runCatching { nm.notify(ID_CLASS, builder.build()) }
             }
 
@@ -333,11 +382,17 @@ object LiveCapsuleNotifier {
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setCategory(Notification.CATEGORY_PROGRESS)
             .setContentIntent(pi)
-        if (totalSec > 0) {
-            val progress = (((totalSec - remainSec).coerceAtLeast(0) * 100L) / totalSec).toInt().coerceIn(0, 100)
-            builder.setProgress(100, progress, false)
+        val progressPct = if (totalSec > 0) {
+            (((totalSec - remainSec).coerceAtLeast(0) * 100L) / totalSec).toInt().coerceIn(0, 100)
+        } else {
+            null
         }
-        applyPromotedOngoing(builder, "${(remainSec + 59) / 60}m")
+        applyLiveUpdateStyle(
+            builder = builder,
+            chipText = formatShortChipText("洗", (remainSec + 59) / 60),
+            progressPercent = progressPct,
+            segmentColor = 0xFF0EA5E9.toInt(),
+        )
         runCatching { nm.notify(ID_WASHER, builder.build()) }
     }
 
@@ -345,15 +400,90 @@ object LiveCapsuleNotifier {
         context.getSystemService(NotificationManager::class.java).cancel(ID_WASHER)
     }
 
-    private fun applyPromotedOngoing(builder: Notification.Builder, chipText: String) {
-        if (Build.VERSION.SDK_INT < 36) return
-        runCatching {
-            builder.javaClass.getMethod("setRequestPromotedOngoing", Boolean::class.javaPrimitiveType)
-                .invoke(builder, true)
+    /** 发送一条 3 分钟自动消失的测试实况通知，供在 OriginOS 7 原子岛等 Android 16/17 设备上即时实测。 */
+    fun sendTestPromotedCapsule(context: Context): PromotedTestResult {
+        val nm = context.getSystemService(NotificationManager::class.java)
+        if (!canNotify(context)) {
+            return PromotedTestResult(canPostPromoted = false, hasPromotableCharacteristics = false, posted = false)
         }
-        runCatching {
-            builder.javaClass.getMethod("setShortCriticalText", CharSequence::class.java)
-                .invoke(builder, chipText)
+        ensureChannel(context)
+        val nowMs = System.currentTimeMillis()
+        val endMs = nowMs + 180_000L
+        val pi = PendingIntent.getActivity(
+            context,
+            ID_TEST,
+            Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                putExtra(MainActivity.EXTRA_INITIAL_TAB, TAB_TODAY)
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val builder = Notification.Builder(context, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle("上课中 · 实况上岛测试")
+            .setContentText("@临潼教学楼 · 3 分钟后自动消失")
+            .setWhen(endMs)
+            .setShowWhen(true)
+            .setUsesChronometer(true)
+            .setChronometerCountDown(true)
+            .setTimeoutAfter(180_000L)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
+            .setCategory(Notification.CATEGORY_PROGRESS)
+            .setContentIntent(pi)
+        applyLiveUpdateStyle(
+            builder = builder,
+            chipText = "剩3分",
+            progressPercent = 45,
+            segmentColor = 0xFF2563EB.toInt(),
+        )
+        val notification = builder.build()
+        val hasChars = if (Build.VERSION.SDK_INT >= 36) {
+            runCatching { notification.hasPromotableCharacteristics() }.getOrDefault(false)
+        } else {
+            false
+        }
+        val canPost = canPostPromoted(context)
+        val posted = runCatching { nm.notify(ID_TEST, notification); true }.getOrDefault(false)
+        return PromotedTestResult(
+            canPostPromoted = canPost,
+            hasPromotableCharacteristics = hasChars,
+            posted = posted,
+        )
+    }
+
+    private fun applyLiveUpdateStyle(
+        builder: Notification.Builder,
+        chipText: String,
+        progressPercent: Int?,
+        segmentColor: Int,
+    ) {
+        if (Build.VERSION.SDK_INT >= 36) {
+            applyApi36LiveUpdate(builder, chipText, progressPercent, segmentColor)
+        } else if (progressPercent != null) {
+            builder.setProgress(100, progressPercent.coerceIn(0, 100), false)
+        }
+    }
+
+    @RequiresApi(36)
+    private fun applyApi36LiveUpdate(
+        builder: Notification.Builder,
+        chipText: String,
+        progressPercent: Int?,
+        segmentColor: Int,
+    ) {
+        builder.setRequestPromotedOngoing(true)
+        if (chipText.isNotBlank()) {
+            builder.setShortCriticalText(chipText)
+        }
+        if (progressPercent != null) {
+            val pct = progressPercent.coerceIn(0, 100)
+            val style = Notification.ProgressStyle()
+                .addProgressSegment(Notification.ProgressStyle.Segment(100).setColor(segmentColor))
+                .setProgress(pct)
+                .setStyledByProgress(true)
+            builder.setStyle(style)
         }
     }
 

@@ -2,8 +2,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- 上课提醒：通知权限 + 重启后重排闹钟 + 精确闹钟 + 勿扰静音联动 -->
+    <!-- 上课提醒：通知权限 + 实况窗/原子岛(Android 16/17 Live Updates) + 重启重排 + 精确闹钟 + 勿扰静音 -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
