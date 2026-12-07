@@ -173,5 +173,6 @@ object AutoMuteManager {
 class AutoMuteReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         AutoMuteManager.handleBroadcast(context, intent)
+        LiveCapsuleNotifier.refreshFromDisk(context)
     }
 }

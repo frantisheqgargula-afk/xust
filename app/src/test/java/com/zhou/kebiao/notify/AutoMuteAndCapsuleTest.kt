@@ -85,4 +85,26 @@ class AutoMuteAndCapsuleTest {
         assertEquals(ClassLiveState.Idle, computeClassLiveState(tt, idleNow))
         assertNotNull(nextClassLiveTransitionEpochMs(tt, idleNow))
     }
+
+    @Test
+    fun liveCapsule_preventsNegativeCountdownAndHandlesEarlyAlarmBoundary() {
+        val tt = sampleTimetable()
+        // 开课前 2 秒（09:59:58，课表 10:00 开始）：应直接切换为 Ongoing，防止闹钟提前触发卡死在 Upcoming
+        val twoSecBeforeStart = ZonedDateTime.of(2026, 12, 7, 9, 59, 58, 0, zone)
+        val boundaryState = computeClassLiveState(tt, twoSecBeforeStart, upcomingWindowMinutes = 90)
+        assertTrue(boundaryState is ClassLiveState.Ongoing)
+        boundaryState as ClassLiveState.Ongoing
+        assertEquals("线性代数", boundaryState.courseName)
+        assertEquals(0, boundaryState.progressPercent)
+
+        // 课前 10 分钟时，下一次刷新应安排在开课后 2 秒（10:00:02），而不是正好 10:00:00
+        val tenMinBefore = ZonedDateTime.of(2026, 12, 7, 9, 50, 0, 0, zone)
+        val nextAt = nextClassLiveTransitionEpochMs(tt, tenMinBefore, upcomingWindowMinutes = 90)
+        val expectedStartPlus2 = ZonedDateTime.of(2026, 12, 7, 10, 0, 2, 0, zone).toInstant().toEpochMilli()
+        assertEquals(expectedStartPlus2, nextAt)
+
+        // 倒计时超时保护：未来时刻精确等于剩余毫秒，已过时刻保底 1000ms（绝不负数）
+        assertEquals(60_000L, countdownTimeoutMs(1_060_000L, 1_000_000L))
+        assertEquals(1_000L, countdownTimeoutMs(900_000L, 1_000_000L))
+    }
 }

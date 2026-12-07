@@ -13,6 +13,7 @@ class ReminderReceiver : BroadcastReceiver() {
                 val detail = intent.getStringExtra(ClassReminder.EXTRA_DETAIL).orEmpty()
                 val id = intent.getIntExtra(ClassReminder.EXTRA_ID, 0)
                 ClassReminder.showNotification(context, id, title, detail)
+                LiveCapsuleNotifier.refreshFromDisk(context)
             }
             HomeworkReminder.ACTION_REMIND_DDL -> {
                 val title = intent.getStringExtra(HomeworkReminder.EXTRA_TITLE) ?: return

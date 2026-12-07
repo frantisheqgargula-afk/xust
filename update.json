@@ -1,12 +1,12 @@
 {
-  "versionCode": 11,
-  "versionName": "2.2.0",
-  "tagName": "v2.2.0",
-  "apkName": "xust-helper-v2.2.0-release.apk",
-  "apkUrl": "https://github.com/frantisheqgargula-afk/xust/releases/download/v2.2.0/xust-helper-v2.2.0-release.apk",
+  "versionCode": 12,
+  "versionName": "2.2.1",
+  "tagName": "v2.2.1",
+  "apkName": "xust-helper-v2.2.1-release.apk",
+  "apkUrl": "https://github.com/frantisheqgargula-afk/xust/releases/download/v2.2.1/xust-helper-v2.2.1-release.apk",
   "apkSizeBytes": 18448864,
-  "sha256": "98eaec7bc4f1e9a5a04f7a1011e2e37117c05e48eaa49c7fa643fbe89bf9ed0a",
-  "htmlUrl": "https://github.com/frantisheqgargula-afk/xust/releases/tag/v2.2.0",
-  "publishedAt": "2026-12-05T14:15:00+08:00",
-  "changelog": "- 新增应用内自动检查更新（GitHub Releases + 国内加速/直连自动切换 + SHA-256 校验 + 一键覆盖安装）\n- 新增淘宝 / 菜鸟 H5 MTOP 主动同步待取件码（支持营业时间、滞留天数与自动核销已取件）\n- 新增免登录单号查物流轨迹弹窗\n- 优化快递取件与系统安装器兼容性"
+  "sha256": "76427dc43e26f9db1118b2011f9ceb15f6bf123a17488a566d23f4745789cc29",
+  "htmlUrl": "https://github.com/frantisheqgargula-afk/xust/releases/tag/v2.2.1",
+  "publishedAt": "2026-12-07T12:45:00+08:00",
+  "changelog": "- 修复锁屏/通知栏课程与洗衣实况窗倒计时归零后继续显示负数（如 -1:59:52）的问题\n- 为全部倒计时实况窗增加系统级 setTimeoutAfter 归零自动销毁机制，彻底杜绝过期负倒计时\n- 优化开课临界点闹钟触发边界（顺延 2 秒 + 5 秒状态切换容差 + 课中 5 分钟进度刷新）\n- 新增回到前台（onResume）及提醒/静音/小组件唤醒时的实况窗联动刷新"
 }

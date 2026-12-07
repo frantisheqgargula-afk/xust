@@ -83,9 +83,9 @@ fun computeClassLiveState(
         val nowMs = now.toInstant().toEpochMilli()
         val room = course.location.ifBlank { "教室待定" }
 
-        if (!now.isBefore(startZdt) && now.isBefore(endZdt)) {
+        if (!now.plusSeconds(5).isBefore(startZdt) && now.isBefore(endZdt)) {
             val totalMs = (endMs - startMs).coerceAtLeast(1L)
-            val pct = (((nowMs - startMs) * 100L) / totalMs).toInt().coerceIn(0, 100)
+            val pct = (((nowMs - startMs).coerceAtLeast(0L) * 100L) / totalMs).toInt().coerceIn(0, 100)
             val remMin = ChronoUnit.MINUTES.between(now, endZdt).toInt().coerceAtLeast(1)
             return ClassLiveState.Ongoing(
                 courseName = course.name.ifBlank { "当前课程" },
@@ -114,6 +114,14 @@ fun computeClassLiveState(
     return nearestUpcoming ?: ClassLiveState.Idle
 }
 
+/**
+ * 计算倒计时通知的系统超时时间（毫秒）：
+ * 即使后台闹钟被国产系统省电机制延迟或拦截，通知也会在倒计时归零瞬间由系统自动销毁，
+ * 彻底杜绝 Android Chronometer 倒计时越过 00:00 后继续显示负数（如 -1:59:52）。
+ */
+fun countdownTimeoutMs(targetEpochMs: Long, nowEpochMs: Long): Long =
+    (targetEpochMs - nowEpochMs).coerceAtLeast(1_000L)
+
 /** 计算下一次课表实况窗需要更新的时刻（毫秒时间戳），供 AlarmManager 精准刷新。 */
 fun nextClassLiveTransitionEpochMs(
     timetable: Timetable,
@@ -138,8 +146,21 @@ fun nextClassLiveTransitionEpochMs(
             val endZdt = date.atTime(end).atZone(now.zone)
             val windowOpenZdt = startZdt.minusMinutes(upcomingWindowMinutes.toLong())
 
-            listOf(windowOpenZdt, startZdt, endZdt.plusSeconds(2)).forEach { zdt ->
+            // 所有切换点统一顺延 2 秒，避免 AlarmManager 提前几十毫秒触发时仍落在上一阶段
+            listOf(
+                windowOpenZdt.plusSeconds(2),
+                startZdt.plusSeconds(2),
+                endZdt.plusSeconds(2),
+            ).forEach { zdt ->
                 if (zdt.isAfter(now)) candidates += zdt.toInstant().toEpochMilli()
+            }
+
+            // 上课进行中每 5 分钟刷新一次进度条
+            if (!now.isBefore(startZdt) && now.isBefore(endZdt)) {
+                val nextTick = now.plusMinutes(5)
+                if (nextTick.isBefore(endZdt)) {
+                    candidates += nextTick.toInstant().toEpochMilli()
+                }
             }
         }
         if (candidates.isNotEmpty()) break
@@ -190,6 +211,7 @@ object LiveCapsuleNotifier {
         }
 
         val now = ZonedDateTime.now()
+        val nowMs = now.toInstant().toEpochMilli()
         when (val state = computeClassLiveState(timetable, now)) {
             is ClassLiveState.Ongoing -> {
                 ensureChannel(context)
@@ -210,6 +232,7 @@ object LiveCapsuleNotifier {
                     .setShowWhen(true)
                     .setUsesChronometer(true)
                     .setChronometerCountDown(true)
+                    .setTimeoutAfter(countdownTimeoutMs(state.endEpochMs, nowMs))
                     .setProgress(100, state.progressPercent, false)
                     .setOngoing(true)
                     .setOnlyAlertOnce(true)
@@ -239,6 +262,7 @@ object LiveCapsuleNotifier {
                     .setShowWhen(true)
                     .setUsesChronometer(true)
                     .setChronometerCountDown(true)
+                    .setTimeoutAfter(countdownTimeoutMs(state.startEpochMs, nowMs))
                     .setOngoing(true)
                     .setOnlyAlertOnce(true)
                     .setVisibility(Notification.VISIBILITY_PUBLIC)
@@ -256,6 +280,14 @@ object LiveCapsuleNotifier {
         }
     }
 
+    /** 供各类后台广播接收器顺带刷新实况窗，防止国产系统延迟单一闹钟导致倒计时过期。 */
+    fun refreshFromDisk(context: Context) {
+        val appCtx = context.applicationContext
+        val prefs = UiPrefs(appCtx)
+        val timetable = TimetableStore(File(appCtx.filesDir, "timetable.json")).load()?.normalized() ?: return
+        refreshClassCapsule(appCtx, timetable, prefs.liveCapsuleEnabled)
+    }
+
     fun updateWasherCapsule(
         context: Context,
         title: String,
@@ -271,7 +303,8 @@ object LiveCapsuleNotifier {
             return
         }
         ensureChannel(context)
-        val endMs = System.currentTimeMillis() + remainSec * 1000L
+        val nowMs = System.currentTimeMillis()
+        val endMs = nowMs + remainSec * 1000L
         val pi = PendingIntent.getActivity(
             context,
             ID_WASHER,
@@ -294,6 +327,7 @@ object LiveCapsuleNotifier {
             .setShowWhen(true)
             .setUsesChronometer(true)
             .setChronometerCountDown(true)
+            .setTimeoutAfter(countdownTimeoutMs(endMs, nowMs))
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
@@ -332,10 +366,16 @@ object LiveCapsuleNotifier {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         val exact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || am.canScheduleExactAlarms()
-        if (exact) {
-            am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atEpochMs, pi)
+        val scheduled = if (exact) {
+            runCatching {
+                am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atEpochMs, pi)
+                true
+            }.getOrDefault(false)
         } else {
-            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atEpochMs, pi)
+            false
+        }
+        if (!scheduled) {
+            runCatching { am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atEpochMs, pi) }
         }
     }
 
@@ -354,8 +394,6 @@ object LiveCapsuleNotifier {
 class LiveCapsuleReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != LiveCapsuleNotifier.ACTION_REFRESH_CAPSULE) return
-        val prefs = UiPrefs(context)
-        val timetable = TimetableStore(File(context.filesDir, "timetable.json")).load()?.normalized() ?: return
-        LiveCapsuleNotifier.refreshClassCapsule(context, timetable, prefs.liveCapsuleEnabled)
+        LiveCapsuleNotifier.refreshFromDisk(context)
     }
 }

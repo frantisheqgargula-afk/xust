@@ -13,10 +13,12 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.lifecycleScope
 import com.zhou.kebiao.data.TimetableStore
 import com.zhou.kebiao.life.LIFE_TAB_PARCEL
 import com.zhou.kebiao.life.LIFE_TAB_QUZHI
 import com.zhou.kebiao.life.LIFE_TAB_UJING
+import com.zhou.kebiao.notify.LiveCapsuleNotifier
 import com.zhou.kebiao.ui.AppRoot
 import com.zhou.kebiao.ui.AppState
 import com.zhou.kebiao.ui.TAB_ACADEMIC
@@ -24,6 +26,8 @@ import com.zhou.kebiao.ui.TAB_LIFE
 import com.zhou.kebiao.ui.TAB_TODAY
 import com.zhou.kebiao.ui.academic.ACADEMIC_SUB_CHAOXING
 import com.zhou.kebiao.ui.theme.课表Theme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import java.io.File
 
 class MainActivity : ComponentActivity() {
@@ -72,6 +76,13 @@ class MainActivity : ComponentActivity() {
                     tabSignal = tabSignal,
                 )
             }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        lifecycleScope.launch(Dispatchers.IO) {
+            LiveCapsuleNotifier.refreshFromDisk(applicationContext)
         }
     }
 

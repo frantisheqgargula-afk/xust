@@ -11,6 +11,7 @@ import android.os.Build
 import com.zhou.kebiao.data.TimetableStore
 import com.zhou.kebiao.data.defaultTimetable
 import com.zhou.kebiao.data.normalized
+import com.zhou.kebiao.notify.LiveCapsuleNotifier
 import java.io.File
 import java.time.ZoneId
 
@@ -85,5 +86,6 @@ object WidgetRefresher {
 class WidgetUpdateReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         WidgetRefresher.refreshAll(context)
+        LiveCapsuleNotifier.refreshFromDisk(context)
     }
 }
