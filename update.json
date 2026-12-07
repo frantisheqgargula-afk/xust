@@ -1,12 +1,12 @@
 {
-  "versionCode": 13,
-  "versionName": "2.2.2",
-  "tagName": "v2.2.2",
-  "apkName": "xust-helper-v2.2.2-release.apk",
-  "apkUrl": "https://github.com/frantisheqgargula-afk/xust/releases/download/v2.2.2/xust-helper-v2.2.2-release.apk",
+  "versionCode": 14,
+  "versionName": "2.2.3",
+  "tagName": "v2.2.3",
+  "apkName": "xust-helper-v2.2.3-release.apk",
+  "apkUrl": "https://github.com/frantisheqgargula-afk/xust/releases/download/v2.2.3/xust-helper-v2.2.3-release.apk",
   "apkSizeBytes": 18448892,
-  "sha256": "b09ed52374d7b7dc6c4046493bc5d98ba2046c2b594c2c1e1791c692681d2f8c",
-  "htmlUrl": "https://github.com/frantisheqgargula-afk/xust/releases/tag/v2.2.2",
-  "publishedAt": "2026-12-07T13:00:00+08:00",
-  "changelog": "- 适配 Android 16/17 原生实况更新标准（含 OriginOS 7 原子岛）：补充 POST_PROMOTED_NOTIFICATIONS 权限声明\n- 升级为原生 API 36+ setRequestPromotedOngoing、setShortCriticalText（<=7 字符胶囊短文本）与 Notification.ProgressStyle 实况进度条\n- 设置页新增「系统实况 / 原子岛」一键授权跳转与「测试上岛」3 分钟实时自检按钮"
+  "sha256": "d045a318e3c9d5301c2a5d833d6f0e8e61e45a26bdc96ba1f15b219afada3abc",
+  "htmlUrl": "https://github.com/frantisheqgargula-afk/xust/releases/tag/v2.2.3",
+  "publishedAt": "2026-12-07T13:23:00+08:00",
+  "changelog": "- 精简设置页「提醒与实况」界面：收起受部分厂商白名单限制的实况授权与测试按钮，界面更清爽\n- 底层完整保留 Android 16/17 原生实况更新（POST_PROMOTED_NOTIFICATIONS + ProgressStyle）及系统级 setTimeoutAfter 归零防负数倒计时保护"
 }

@@ -40,9 +40,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -58,12 +56,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.LifecycleOwner
 import com.zhou.kebiao.data.AppBackupManager
 import com.zhou.kebiao.notify.AutoMuteManager
-import com.zhou.kebiao.notify.LiveCapsuleNotifier
 import com.zhou.kebiao.ui.AppState
 import com.zhou.kebiao.ui.UiPrefs
 import com.zhou.kebiao.ui.components.LiquidSegmentedBar
@@ -116,20 +110,6 @@ fun SettingsScreen(
 
     val context = LocalContext.current
     val currentVersionName = remember { AppUpdater.installedVersionName(context) }
-    var resumeTick by remember { mutableIntStateOf(0) }
-    DisposableEffect(context) {
-        val owner = context as? LifecycleOwner
-        if (owner == null) {
-            onDispose { }
-        } else {
-            val observer = LifecycleEventObserver { _, event ->
-                if (event == Lifecycle.Event.ON_RESUME) resumeTick++
-            }
-            owner.lifecycle.addObserver(observer)
-            onDispose { owner.lifecycle.removeObserver(observer) }
-        }
-    }
-    val canPostPromoted = remember(resumeTick) { LiveCapsuleNotifier.canPostPromoted(context) }
     val notificationsAllowed = NotificationManagerCompat.from(context).areNotificationsEnabled()
     val notificationPermission = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -468,9 +448,9 @@ fun SettingsScreen(
             Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("锁屏 / 原子岛实时实况窗", style = TextItem, color = InkPrimary)
+                        Text("锁屏 / 顶栏实时实况窗", style = TextItem, color = InkPrimary)
                         Text(
-                            "上课中、课前 90 分钟与 U净洗衣倒计时；Android 16/17 自动启用原生实况胶囊与进度条",
+                            "上课中、课前 90 分钟与 U净洗衣运行中在锁屏和通知栏实时倒计时",
                             style = TextCaption,
                             color = InkTertiary,
                         )
@@ -488,59 +468,6 @@ fun SettingsScreen(
                             state.setLiveCapsule(next)
                         },
                     )
-                }
-                if (state.liveCapsuleEnabled && Build.VERSION.SDK_INT >= 36) {
-                    Spacer(Modifier.height(8.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .weight(1.25f)
-                                .bouncyClick(pressedScale = 0.96f) {
-                                    LiveCapsuleNotifier.openPromotedSettings(context)
-                                }
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(if (canPostPromoted) Color(0xFFD1FAE5) else NextCourseFill)
-                                .padding(horizontal = 10.dp, vertical = 7.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = if (canPostPromoted) "✓ 实况/原子岛已授权" else "开启系统实况/原子岛 ›",
-                                style = TextCaption.copy(fontWeight = FontWeight.SemiBold),
-                                color = if (canPostPromoted) Color(0xFF059669) else SemanticBlue,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        Box(
-                            modifier = Modifier
-                                .weight(0.85f)
-                                .bouncyClick(pressedScale = 0.96f) {
-                                    val r = LiveCapsuleNotifier.sendTestPromotedCapsule(context)
-                                    val msg = when {
-                                        !r.posted -> "发送失败，请先允许应用通知权限"
-                                        !r.canPostPromoted -> "已发测试实况（规范符合=${r.hasPromotableCharacteristics}），但系统尚未授权实况/原子岛，请点左侧去开启"
-                                        else -> "已发 3 分钟测试实况到顶栏/原子岛（规范符合=${r.hasPromotableCharacteristics}）"
-                                    }
-                                    Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
-                                }
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(SurfaceMuted)
-                                .border(1.dp, DividerLine, RoundedCornerShape(10.dp))
-                                .padding(horizontal = 10.dp, vertical = 7.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = "测试上岛",
-                                style = TextCaption.copy(fontWeight = FontWeight.Medium),
-                                color = InkPrimary,
-                                maxLines = 1,
-                            )
-                        }
-                    }
                 }
             }
 
