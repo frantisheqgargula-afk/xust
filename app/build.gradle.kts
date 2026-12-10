@@ -83,6 +83,7 @@ dependencies {
     implementation(libs.okhttp)
     implementation(libs.zxing.embedded)
     implementation(libs.alipay.sdk)
+    implementation(libs.androidx.security.crypto)
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)

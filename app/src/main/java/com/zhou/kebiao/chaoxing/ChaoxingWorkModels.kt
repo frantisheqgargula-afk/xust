@@ -71,7 +71,75 @@ fun compileWorkAnswers(
     }
 }.toMap()
 
-// ===================== 第四步：交卷结果与得分页 =====================
+// ===================== 第八步：AI 自动答题 =====================
+
+/** 模型对单题的作答结果。 */
+data class AiAnswer(
+    /** 单选 = "C"；多选 = "ACD"；判断 = "true"/"false"；空 = 放弃 */
+    val letters: String = "",
+    val confidence: Float = 0f,
+)
+
+/**
+ * AI 作答的关键映射层（纯函数，可单测）。
+ *
+ * 为什么必须按 data 排序而不是按 display：
+ * `randomOptions=true` 时卷面显示 A/B/C/D 与实际提交字母是乱序的。
+ * 把选项**按 data 升序**排好后喂给模型，模型返回的序号 i 就等价于第 i 个 data 字母，
+ * 这样模型看到的"0 号选项"和提交的字母是同一回事。
+ */
+/**
+ * 把选项**按 data 升序**排好后喂给模型，模型返回的序号 i 就等价于第 i 个 data 字母，
+ * 这样模型看到的"0 号选项"和提交的字母是同一回事。
+ *
+ * 判断题例外：按约定固定为 **0=对(true)、1=错(false)**，与 prompt 里的说明一致。
+ * 若按字母序排，`false` 会排到 `true` 前面，与 prompt 冲突 —— 这是必须单独处理的分支。
+ */
+fun WorkQuestion.sortedOptionsByData(): List<WorkOption> {
+    if (typeCode == 3) {
+        val yes = options.firstOrNull { it.data.equals("true", ignoreCase = true) }
+        val no = options.firstOrNull { it.data.equals("false", ignoreCase = true) }
+        if (yes != null && no != null) return listOf(yes, no)
+    }
+    return options.sortedBy { it.data }
+}
+
+/** 把模型返回的序号列表（0-based，对应 sortedOptionsByData 下标）映射回提交值。 */
+fun WorkQuestion.picksToAnswer(indices: Collection<Int>): String {
+    val sorted = sortedOptionsByData()
+    val picked = indices.asSequence()
+        .filter { it in sorted.indices }
+        .distinct()
+        .sorted()
+        .map { sorted[it].data }
+        .toList()
+    if (picked.isEmpty()) return ""
+    return if (typeCode == 1) picked.joinToString("") else picked.first()
+}
+
+/**
+ * 题干指纹：用于本地答案库命中。
+ *
+ * 只用**题干**（首张题干图 URL，或题干文本），不含选项顺序——
+ * 所以重做导致选项重排后缓存依然命中；选项文案相同但题干不同的题不会误命中。
+ */
+fun WorkQuestion.stemFingerprint(): String {
+    val raw = stemImages.firstOrNull()?.takeIf { it.isNotBlank() }
+        ?: stemText.trim()
+    return if (raw.isBlank()) "" else sha256Hex(raw)
+}
+
+internal fun sha256Hex(input: String): String {
+    val constHex = "0123456789abcdef"
+    val digest = java.security.MessageDigest.getInstance("SHA-256")
+    val bytes = digest.digest(input.toByteArray(Charsets.UTF_8))
+    val sb = StringBuilder(bytes.size * 2)
+    for (b in bytes) {
+        val v = b.toInt() and 0xFF
+        sb.append(constHex[v ushr 4]).append(constHex[v and 0x0F])
+    }
+    return sb.toString()
+}
 
 /** 交卷返回：是否成功、服务端消息、是否可直接拿到结果页地址。 */
 data class WorkSubmitOutcome(

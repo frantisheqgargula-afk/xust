@@ -33,13 +33,15 @@ import java.util.concurrent.TimeUnit
  * 与实现规格的差异（性能修正）：规格示例里每张图都 `OkHttpClient()` 新建客户端，
  * 20 题约 60 张图会造成连接池/线程池反复创建。这里改为进程级单例 client + LruCache。
  */
+/** 进程级图片 client：UI 显示与 AI 取图共用，避免重复建连接池。 */
+internal val ChaoxingImageClient: OkHttpClient by lazy {
+    OkHttpClient.Builder()
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(22, TimeUnit.SECONDS)
+        .build()
+}
+
 private object WorkImageLoader {
-    val client: OkHttpClient by lazy {
-        OkHttpClient.Builder()
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(22, TimeUnit.SECONDS)
-            .build()
-    }
 
     /** 一份作业 20 题约 60 张图，按 1/8 可用内存缓存位图 */
     private val cache: LruCache<String, Bitmap> by lazy {
@@ -62,7 +64,7 @@ private object WorkImageLoader {
             }
             .build()
         val bmp = runCatching {
-            client.newCall(req).execute().use { resp ->
+            ChaoxingImageClient.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) return@use null
                 // 先读 bounds 再按需降采样，避免大图 OOM
                 val bytes = resp.body?.bytes() ?: return@use null
