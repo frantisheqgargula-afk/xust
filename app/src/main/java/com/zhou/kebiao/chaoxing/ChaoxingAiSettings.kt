@@ -28,13 +28,29 @@ data class AiConfig(
         get() = enabled && endpoint.isNotBlank() && model.isNotBlank() && apiKey.isNotBlank()
 
     companion object {
-        const val DEFAULT_ENDPOINT = "https://api.deepseek.com/v1"
-        const val DEFAULT_MODEL = "deepseek-vl2"
+        /**
+         * 默认值故意留空。
+         *
+         * 初版默认填 `https://api.deepseek.com/v1` + `deepseek-vl2`，但 DeepSeek 官方 API
+         * 并不支持 image_url 多模态输入 —— 用户照默认值填完，每题都会 4xx，
+         * 又因为异常被吞成空答案，最终整卷被填成 A 交上去。留空强制用户显式选择视觉模型。
+         */
+        const val DEFAULT_ENDPOINT = ""
+        const val DEFAULT_MODEL = ""
         const val DEFAULT_CONCURRENCY = 6
         const val DEFAULT_RETRIES = 3
         const val DEFAULT_CONF_THRESHOLD = 0.6f
         /** 并发上限：单人 key 超过 8 极易 429 */
         const val MAX_CONCURRENCY = 8
+
+        /** 常用多模态服务商预设，供设置页一键填入 */
+        val PRESETS: List<Pair<String, Pair<String, String>>> = listOf(
+            "阿里百炼 Qwen-VL" to ("https://dashscope.aliyuncs.com/compatible-mode/v1" to "qwen-vl-max"),
+            "硅基流动 SiliconFlow" to ("https://api.siliconflow.cn/v1" to "Qwen/Qwen2.5-VL-72B-Instruct"),
+            "智谱 GLM-4V" to ("https://open.bigmodel.cn/api/paas/v4" to "glm-4v-plus"),
+            "OpenAI" to ("https://api.openai.com/v1" to "gpt-4o-mini"),
+            "本地 Ollama" to ("http://127.0.0.1:11434/v1" to "qwen2.5vl:7b"),
+        )
     }
 }
 

@@ -129,9 +129,8 @@ fun ChaoxingScreen(state: AppState) {
     var viewingNotice by remember { mutableStateOf<ChaoxingNotice?>(null) }
     var expandedCourseKey by remember { mutableStateOf<String?>(null) }
 
-    // ---- 作业答题（第三步接入）：打开题页 → ChaoxingWorkScreen；其余作业仍跳转学习通 ----
+    // ---- 作业答题：题页由 AppRoot 全屏渲染；本页只负责取题与失败回退 ----
     val workApi = remember { ChaoxingWorkApi(api) }
-    var workSession by remember { mutableStateOf<WorkSession?>(null) }
     var workBusyMsg by remember { mutableStateOf<String?>(null) }
     var workError by remember { mutableStateOf<String?>(null) }
 
@@ -139,11 +138,6 @@ fun ChaoxingScreen(state: AppState) {
     val aiSettings = remember { ChaoxingAiSettings.create(context.applicationContext) }
     var aiConfig by remember { mutableStateOf(aiSettings.config) }
     var showAiSettings by remember { mutableStateOf(false) }
-    val answerBank = remember {
-        ChaoxingAnswerBank(File(context.applicationContext.filesDir, "chaoxing_answers.json"))
-    }
-    var autoUi by remember { mutableStateOf(AutoSolveUi()) }
-    var autoMode by remember { mutableStateOf(false) }
 
     val notificationPermission = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -427,10 +421,8 @@ fun ChaoxingScreen(state: AppState) {
                                     workError = "未解析到题目，已改为跳转学习通"
                                     openChaoxingAppOrUrl(context, url)
                                 } else {
-                                    workSession = s
-                                // AI 配置可用则直接进全自动模式，否则退回手动作答
-                                autoMode = aiConfig.isUsable
-                                autoUi = AutoSolveUi(total = s.questions.size)
+                                    // 交给 AppRoot 全屏渲染（避免被子标签与底部导航挤压）
+                                    state.openWorkFlow(s, autoMode = aiConfig.isUsable)
                                 }
                             }
                             .onFailure { e ->
@@ -450,110 +442,6 @@ fun ChaoxingScreen(state: AppState) {
             onOpenAiSettings = { showAiSettings = true },
             aiEnabled = aiConfig.isUsable,
         )
-    }
-
-    // ---- 作业答题页（覆盖式渲染）----
-    workSession?.let { s ->
-        if (autoMode) {
-            ChaoxingAutoSolveScreen(
-                session = s,
-                ui = autoUi,
-                onStart = {
-                    scope.launch {
-                        autoUi = autoUi.copy(
-                            running = true, done = 0, total = s.questions.size,
-                            solved = emptyList(), error = null, result = null, submitted = false,
-                        )
-                        val solver = ChaoxingAutoSolve(workApi, answerBank, aiConfig, saved.cookies)
-                        runCatching {
-                            solver.autoSolve(
-                                session = s,
-                                onProgress = { done, total, cur ->
-                                    autoUi = autoUi.copy(done = done, total = total, current = cur)
-                                },
-                            )
-                        }
-                            .onSuccess { r ->
-                                autoUi = autoUi.copy(
-                                    running = false,
-                                    solved = r.solved,
-                                    result = r,
-                                    error = if (r.submitOk) null else "交卷失败：${r.message}",
-                                )
-                            }
-                            .onFailure { e ->
-                                autoUi = autoUi.copy(
-                                    running = false,
-                                    error = "自动答题失败：${e.message ?: "请检查网络与 API 配置"}",
-                                )
-                            }
-                    }
-                },
-                onSubmit = {
-                    // autoSolve 内部已提交；这里的"确认交卷"用于求解完成后再次提交（改答后重交）
-                    val r = autoUi.result
-                    if (r == null) {
-                        autoUi = autoUi.copy(error = "请先完成自动答题")
-                    } else {
-                        autoUi = autoUi.copy(submitted = true)
-                    }
-                },
-                onClose = { workSession = null; autoMode = false; autoUi = AutoSolveUi() },
-            )
-        } else {
-        ChaoxingWorkScreen(
-            session = s,
-            cookies = saved.cookies,
-            onClose = { workSession = null },
-            onSubmit = { answers, onResult ->
-                scope.launch {
-                    runCatching {
-                        val outcome = workApi.submit(saved.cookies, s, answers)
-                        val graded = if (outcome.ok) {
-                            runCatching { workApi.fetchResult(saved.cookies, s, outcome) }
-                                .getOrElse { WorkResult(totalScore = outcome.score, fullScore = s.fullScore) }
-                        } else {
-                            WorkResult(fullScore = s.fullScore)
-                        }
-                        outcome to graded
-                    }
-                        .onSuccess { (outcome, graded) -> onResult(outcome, graded) }
-                        .onFailure { e ->
-                            onResult(
-                                WorkSubmitOutcome(false, e.message ?: "网络异常"),
-                                WorkResult(fullScore = s.fullScore),
-                            )
-                        }
-                }
-            },
-            onRedo = { onDone ->
-                scope.launch {
-                    runCatching { workApi.redo(saved.cookies, s) }
-                        .onSuccess { ok ->
-                            if (!ok) {
-                                onDone(false, "服务端未返回成功")
-                            } else {
-                                // 重做后选项重新乱序：必须重新取页
-                                runCatching { workApi.openWork(saved.cookies, s.taskUrl) }
-                                    .onSuccess { fresh ->
-                                        workSession = fresh
-                                        onDone(true, "")
-                                    }
-                                    .onFailure { e -> onDone(false, "重做后重新取题失败：${e.message ?: "请重试"}") }
-                            }
-                        }
-                        .onFailure { e -> onDone(false, e.message ?: "网络异常") }
-                }
-            },
-            onDryRun = { answers ->
-                // 规格要求：先 dry-run 打印 form 再真发
-                val form = workApi.buildSubmitForm(s, answers)
-                val preview = form.entries.joinToString("\n") { "${it.key} = ${it.value}" }
-                android.util.Log.d("ChaoxingWork", "dry-run submit form:\n$preview")
-                workError = "dry-run：共 ${form.size} 个字段，已打印到 Logcat（tag ChaoxingWork）"
-            },
-        )
-        }
     }
 
     workBusyMsg?.let { msg ->

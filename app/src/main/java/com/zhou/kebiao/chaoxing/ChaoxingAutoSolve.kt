@@ -7,16 +7,21 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 
 /**
- * 自动答题编排（第八步）。
+ * 自动答题编排（第八步，v2 修订）。
  *
- * 流程：缓存命中 → 否则并发问模型 → 映射回 data 字母 → 提交 → 取分 → 错题自愈（最多 2 轮）。
+ * ## 相对初版的三处结构性纠错
  *
- * 与规格的差异（修 bug）：
- * 1. 规格在 `launch{}` 里直接写 `mutableMapOf/mutableListOf`，多线程无保护 → 数据竞争。
- *    这里改用 `async{}` + `awaitAll()` 收集，最后由单线程汇总写入。
- * 2. 「只对错题重新推理」需要上一轮结果，规格的 `SolveResult` 没带这些信息；
- *    这里显式把 `wrongQids` 传进去做下一轮。
- * 3. 空答兜底 `defaultPick` 用于**避免整份作业因个别题失败而提交失败**，但会在结果里标注。
+ * 1. **不再盲填兜底答案。**
+ *    初版在 AI 失败时用 `defaultPick()` 填「最小的 data 字母」，导致 10 题全填 A、
+ *    一次交卷对 1 错 9 —— 把一次清晰的失败伪装成了一次全错提交，用户完全看不出问题。
+ *    现在：求解失败就如实留空并记录失败原因，交卷前由用户决定是否继续。
+ *
+ * 2. **不再自动提交。**
+ *    初版 `autoSolve()` 内部直接 submit，UI 上的「确认交卷」是假的。
+ *    现在拆成 [solveAll]（只求解）与 [submitAndGrade]（显式提交），中间必须有用户确认。
+ *
+ * 3. **失败原因可见。**
+ *    每题保留 `error`（HTTP 4xx / 429 / 网络异常），UI 逐题显示，而不是笼统标「兜底」。
  */
 class ChaoxingAutoSolve(
     private val api: ChaoxingWorkApi,
@@ -29,8 +34,8 @@ class ChaoxingAutoSolve(
         const val MAX_REDO_ROUNDS = 2
     }
 
-    /** 单题求解来源，用于结果面板展示 */
-    enum class Source { CACHE, AI, FALLBACK, FAILED }
+    /** 单题求解来源。UNANSWERED 表示没能求解（失败），不再是"兜底填一个值" */
+    enum class Source { CACHE, AI, UNANSWERED }
 
     data class QuestionSolve(
         val qid: String,
@@ -39,83 +44,49 @@ class ChaoxingAutoSolve(
         val source: Source,
         val confidence: Float = 0f,
         val wrong: Boolean = false,
-    )
+        /** 求解失败原因，仅 Source.UNANSWERED 时有值 */
+        val error: String = "",
+    ) {
+        val answered: Boolean get() = answer.isNotBlank()
+    }
 
     data class SolveResult(
-        val submitOk: Boolean,
+        val submitOk: Boolean = false,
         val message: String = "",
         val score: String = "",
         val fullScore: String = "",
         val solved: List<QuestionSolve> = emptyList(),
         val lowConfidence: List<Int> = emptyList(),
-        val failedCount: Int = 0,
         val redoRounds: Int = 0,
         val wrongQids: Set<String> = emptySet(),
     ) {
         val wrongCount: Int get() = solved.count { it.wrong }
         val totalCount: Int get() = solved.size
+        val unansweredCount: Int get() = solved.count { it.source == Source.UNANSWERED }
+        val cacheCount: Int get() = solved.count { it.source == Source.CACHE }
+        val aiCount: Int get() = solved.count { it.source == Source.AI }
+
+        /** 只要有题没解出来，就不该静默交卷 */
+        val hasUnanswered: Boolean get() = unansweredCount > 0
+        /** 有可用答案（缓存或 AI 成功）的题数 */
+        val usableCount: Int get() = solved.count { it.answered }
     }
 
     /**
-     * 主入口：全自动跑完一份作业。
-     * @param onProgress 进度回调（已完成题数, 总题数, 当前题序号）
-     * @param shouldRedo 是否允许自动重做（受设置开关控制，且作业必须支持重做）
+     * 仅求解，不提交。返回逐题结果（含失败原因）。
+     *
+     * @param onlyQids 只重算这些题（错题自愈用）；null = 全部
      */
-    suspend fun autoSolve(
+    suspend fun solveAll(
         session: WorkSession,
+        onlyQids: Set<String>? = null,
         onProgress: (done: Int, total: Int, current: QuestionSolve?) -> Unit = { _, _, _ -> },
-        shouldRedo: Boolean = config.allowAutoRedo,
-    ): SolveResult {
-        var sessionRef = session
-        var solved = solveRound(sessionRef, onlyQids = null, onProgress)
-        var outcome = submitAndFetch(sessionRef, solved)
-        var redoRounds = 0
-
-        // 错题自愈：删除错误缓存 → 重做 → 只对错题重新推理
-        while (
-            shouldRedo && redoRounds < MAX_REDO_ROUNDS &&
-            outcome.wrongQids.isNotEmpty() && config.isUsable
-        ) {
-            // 1) 淘汰错误缓存，下一轮必然重新问模型
-            sessionRef.questions
-                .filter { it.qid in outcome.wrongQids }
-                .forEach { bank.evict(it) }
-            bank.save()
-
-            // 2) 重做（失败就停，不要空转）
-            val redoOk = runCatching { api.redo(cookies, sessionRef) }.getOrDefault(false)
-            if (!redoOk) break
-            redoRounds++
-
-            // 3) 重做后选项重新乱序 → 必须重新取页
-            sessionRef = runCatching { api.openWork(cookies, sessionRef.taskUrl) }
-                .getOrDefault(sessionRef)
-
-            val redoSolved = solveRound(sessionRef, onlyQids = outcome.wrongQids, onProgress)
-            // 本轮只重算错题，其余沿用上轮答案
-            val merged = solved.associateBy { it.qid }.toMutableMap()
-            redoSolved.forEach { merged[it.qid] = it }
-            solved = sessionRef.questions.mapIndexedNotNull { idx, q ->
-                merged[q.qid]?.copy(order = idx + 1)
-            }
-            outcome = submitAndFetch(sessionRef, solved, redoRounds = redoRounds)
-        }
-
-        return outcome.copy(redoRounds = redoRounds)
-    }
-
-    /** 跑一轮求解：缓存优先，未命中并发问模型，最后映射成提交值。 */
-    private suspend fun solveRound(
-        session: WorkSession,
-        onlyQids: Set<String>?,
-        onProgress: (Int, Int, QuestionSolve?) -> Unit,
     ): List<QuestionSolve> {
         val targets = session.questions.withIndex()
             .filter { onlyQids == null || it.value.qid in onlyQids }
         val total = session.questions.size
         val gate = Semaphore(config.concurrency.coerceIn(1, AiConfig.MAX_CONCURRENCY))
         val answerer = ChaoxingAiAnswerer(config, cookies)
-        // 并发计数必须原子，否则 ++done 会丢计数/重复上报
         val progress = java.util.concurrent.atomic.AtomicInteger(0)
 
         val perQuestion: List<QuestionSolve> = coroutineScope {
@@ -127,24 +98,33 @@ class ChaoxingAutoSolve(
                     // 1) 缓存命中：0 成本
                     val cached = bank.get(q)
                     if (cached != null && cached.letters.isNotBlank()) {
-                        val res = QuestionSolve(q.qid, order, cached.letters, Source.CACHE)
+                        val res = QuestionSolve(q.qid, order, cached.letters, Source.CACHE, 1f)
                         onProgress(progress.incrementAndGet(), total, res)
                         return@async res
                     }
 
-                    // 2) 问模型（并发受限）
-                    val ai = gate.withPermit {
-                        runCatching { answerer.solve(q) }
-                            .getOrElse { AiAnswer("", 0f) }
-                    }
-
-                    val res = when {
-                        ai.letters.isNotBlank() -> {
-                            bank.put(q, ai.letters)
-                            QuestionSolve(q.qid, order, ai.letters, Source.AI, ai.confidence)
-                        }
-                        // 3) 兜底：宁可填一个确定值，也不要因为空答让整卷提交失败
-                        else -> QuestionSolve(q.qid, order, defaultPick(q), Source.FALLBACK)
+                    // 2) 问模型。失败要留证据，绝不编造答案
+                    val res = gate.withPermit {
+                        runCatching { answerer.solve(q) }.fold(
+                            onSuccess = { ai ->
+                                if (ai.letters.isNotBlank()) {
+                                    bank.put(q, ai.letters)
+                                    QuestionSolve(q.qid, order, ai.letters, Source.AI, ai.confidence)
+                                } else {
+                                    // 模型返回了但提取不出答案（JSON 不合规 / 空 pick）
+                                    QuestionSolve(
+                                        q.qid, order, "", Source.UNANSWERED, 0f,
+                                        error = "模型未给出有效答案（可能返回了空 pick 或非 JSON）",
+                                    )
+                                }
+                            },
+                            onFailure = { e ->
+                                QuestionSolve(
+                                    q.qid, order, "", Source.UNANSWERED, 0f,
+                                    error = describeFailure(e),
+                                )
+                            },
+                        )
                     }
                     onProgress(progress.incrementAndGet(), total, res)
                     res
@@ -152,37 +132,36 @@ class ChaoxingAutoSolve(
             }.awaitAll()
         }
         bank.save()
-        // 恢复到试卷原始顺序，保证 answerwqbid 与题号一致
         val byQid = perQuestion.associateBy { it.qid }
         return session.questions.mapIndexedNotNull { idx, q ->
             byQid[q.qid]?.copy(order = idx + 1)
         }
     }
 
-    private suspend fun submitAndFetch(
+    /**
+     * 显式提交并取分。调用方必须已经得到用户确认。
+     * 未作答的题留空提交（学习通允许），但会在结果里如实统计。
+     */
+    suspend fun submitAndGrade(
         session: WorkSession,
         solved: List<QuestionSolve>,
-        redoRounds: Int = 0,
     ): SolveResult {
-        val answers = solved.filter { it.answer.isNotBlank() }.associate { it.qid to it.answer }
+        val answers = solved.filter { it.answered }.associate { it.qid to it.answer }
         val outcome = runCatching { api.submit(cookies, session, answers) }
             .getOrElse { WorkSubmitOutcome(false, it.message ?: "网络异常") }
 
         if (!outcome.ok) {
             return SolveResult(
                 submitOk = false,
-                message = outcome.message,
+                message = outcome.message.ifBlank { "服务端未返回成功" },
                 solved = solved,
-                failedCount = solved.count { it.source == Source.FALLBACK },
-                redoRounds = redoRounds,
+                fullScore = session.fullScore,
             )
         }
 
         val graded = runCatching { api.fetchResult(cookies, session, outcome) }
             .getOrElse { WorkResult(fullScore = session.fullScore) }
-
         val wrongQids = graded.wrongQuestions.map { it.qid }.toSet()
-        // 错题的缓存标记为得分率 0，便于后续淘汰；答案内容不动（下一轮会先 evict）
         session.questions.filter { it.qid in wrongQids }.forEach { bank.markScoreRatio(it, 0f) }
 
         val merged = solved.map { s -> if (s.qid in wrongQids) s.copy(wrong = true) else s }
@@ -195,23 +174,67 @@ class ChaoxingAutoSolve(
             lowConfidence = merged.filter {
                 it.source == Source.AI && it.confidence < config.lowConfidenceThreshold
             }.map { it.order },
-            failedCount = merged.count { it.source == Source.FALLBACK },
-            redoRounds = redoRounds,
             wrongQids = wrongQids,
         )
     }
 
     /**
-     * 兜底答案：单选取 data 最小字母、多选取全部 data 字母、判断取 true。
-     * 学习通允许空答提交，但空答会让该题必错且部分版本报错，所以给一个确定值更稳。
+     * 错题自愈：对错题 evict 缓存 → 重做 → 重新取页 → 只重算错题 → 再提交。
+     * 每一轮都会返回新的结果，调用方取最后一轮。
      */
-    fun defaultPick(q: WorkQuestion): String {
-        val sorted = q.sortedOptionsByData()
-        if (sorted.isEmpty()) return ""
-        return when (q.typeCode) {
-            1 -> sorted.joinToString("") { it.data }
-            3 -> "true"
-            else -> sorted.first().data
+    suspend fun redoAndResubmit(
+        session: WorkSession,
+        previous: SolveResult,
+        onSessionRefreshed: (WorkSession) -> Unit = {},
+        onProgress: (Int, Int, QuestionSolve?) -> Unit = { _, _, _ -> },
+    ): SolveResult {
+        if (!config.allowAutoRedo) return previous
+        if (previous.wrongQids.isEmpty()) return previous
+
+        var sessionRef = session
+        var last = previous
+        var rounds = previous.redoRounds
+
+        while (rounds < MAX_REDO_ROUNDS && last.wrongQids.isNotEmpty()) {
+            sessionRef.questions.filter { it.qid in last.wrongQids }.forEach { bank.evict(it) }
+            bank.save()
+
+            val redoOk = runCatching { api.redo(cookies, sessionRef) }.getOrDefault(false)
+            if (!redoOk) break
+            rounds++
+
+            // 重做后选项重新乱序 → 必须重新取页
+            sessionRef = runCatching { api.openWork(cookies, sessionRef.taskUrl) }
+                .getOrDefault(sessionRef)
+            onSessionRefreshed(sessionRef)
+
+            val redoSolved = solveAll(sessionRef, onlyQids = last.wrongQids, onProgress = onProgress)
+            val merged = last.solved.associateBy { it.qid }.toMutableMap()
+            redoSolved.forEach { merged[it.qid] = it }
+            val ordered = sessionRef.questions.mapIndexedNotNull { idx, q ->
+                merged[q.qid]?.copy(order = idx + 1)
+            }
+            last = submitAndGrade(sessionRef, ordered).copy(redoRounds = rounds)
+        }
+        return last
+    }
+
+    /**
+     * 把异常翻译成人能看懂的原因。这是"失败要可见"的落点：
+     * 初版把这里全部吞成空答案，用户只能看到"兜底"，无从判断是 Key 错还是模型不支持图片。
+     */
+    private fun describeFailure(e: Throwable): String {
+        val msg = e.message.orEmpty()
+        return when {
+            msg.contains("401") -> "API Key 无效或被拒绝（401）"
+            msg.contains("403") -> "无权访问该模型（403）"
+            msg.contains("404") -> "Endpoint 路径或模型名不存在（404）"
+            msg.contains("400") -> "请求被拒绝（400）：可能是该模型不支持图片输入，或图片过大"
+            msg.contains("429") -> "请求过于频繁被限流（429），可降低并发后重试"
+            msg.contains("HTTP 5") -> "服务商异常（$msg），稍后重试"
+            msg.contains("timeout", ignoreCase = true) -> "请求超时，检查网络"
+            msg.contains("未配置") || msg.contains("isUsable") -> "AI 未配置"
+            else -> msg.ifBlank { "未知错误：${e::class.simpleName}" }
         }
     }
 }

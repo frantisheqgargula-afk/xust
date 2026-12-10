@@ -1,6 +1,7 @@
-﻿package com.zhou.kebiao.chaoxing
+package com.zhou.kebiao.chaoxing
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -170,38 +171,40 @@ class ChaoxingAiAnswerTest {
         assertEquals(1f, answerer.parseAnswer("""{"pick":[0],"confidence":5}""", q("2001")).confidence, 0.001f)
     }
 
-    // ---------- 5. 兜底答案 ----------
+    // ---------- 5. 失败必须可见（回归：不再盲填兜底答案）----------
 
     @Test
-    fun `兜底单选取data最小字母`() {
-        val solver = ChaoxingAutoSolve(
-            api = ChaoxingWorkApi(),
-            bank = ChaoxingAnswerBank(File.createTempFile("bank", ".json").also { it.deleteOnExit() }),
-            config = AiConfig(),
-            cookies = emptyMap(),
+    fun `求解失败不编造答案而是标记未作答`() {
+        val solved = ChaoxingAutoSolve.QuestionSolve(
+            qid = "2001", order = 1, answer = "",
+            source = ChaoxingAutoSolve.Source.UNANSWERED, error = "API Key 无效或被拒绝（401）",
         )
-        assertEquals("A", solver.defaultPick(q("2001")))
+        // 关键回归：初版这里会被 defaultPick 填成 "A"，造成整卷全错但看起来像正常交卷
+        assertFalse(solved.answered)
+        assertEquals("", solved.answer)
+        assertTrue(solved.error.contains("401"))
     }
 
     @Test
-    fun `兜底判断固定true`() {
-        val solver = ChaoxingAutoSolve(
-            api = ChaoxingWorkApi(),
-            bank = ChaoxingAnswerBank(File.createTempFile("bank", ".json").also { it.deleteOnExit() }),
-            config = AiConfig(),
-            cookies = emptyMap(),
+    fun `未作答统计用于阻止静默交卷`() {
+        val list = listOf(
+            ChaoxingAutoSolve.QuestionSolve("1", 1, "", ChaoxingAutoSolve.Source.UNANSWERED),
+            ChaoxingAutoSolve.QuestionSolve("2", 2, "C", ChaoxingAutoSolve.Source.AI, 0.9f),
         )
-        assertEquals("true", solver.defaultPick(q("2011")))
+        val r = ChaoxingAutoSolve.SolveResult(solved = list)
+        assertEquals(1, r.unansweredCount)
+        assertEquals(1, r.usableCount)
+        assertTrue(r.hasUnanswered)
     }
 
     @Test
-    fun `兜底多选拼接全部data`() {
-        val solver = ChaoxingAutoSolve(
-            api = ChaoxingWorkApi(),
-            bank = ChaoxingAnswerBank(File.createTempFile("bank", ".json").also { it.deleteOnExit() }),
-            config = AiConfig(),
-            cookies = emptyMap(),
-        )
-        assertEquals("ABCD", solver.defaultPick(q("2008")))
+    fun `全部失败时可用答案为0`() {
+        val list = (1..10).map {
+            ChaoxingAutoSolve.QuestionSolve("$it", it, "", ChaoxingAutoSolve.Source.UNANSWERED)
+        }
+        val r = ChaoxingAutoSolve.SolveResult(solved = list)
+        assertEquals(0, r.usableCount)
+        assertEquals(10, r.unansweredCount)
+        assertTrue(r.hasUnanswered)
     }
 }

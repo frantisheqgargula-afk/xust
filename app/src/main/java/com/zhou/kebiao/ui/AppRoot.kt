@@ -38,6 +38,15 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import com.zhou.kebiao.chaoxing.AutoSolveUi
+import com.zhou.kebiao.chaoxing.ChaoxingWorkApi
+import com.zhou.kebiao.chaoxing.ChaoxingAutoSolveScreen
+import com.zhou.kebiao.chaoxing.ChaoxingAutoSolve
+import com.zhou.kebiao.chaoxing.ChaoxingApi
+import com.zhou.kebiao.chaoxing.ChaoxingAnswerBank
+import com.zhou.kebiao.chaoxing.ChaoxingAiSettingsDialog
+import com.zhou.kebiao.chaoxing.ChaoxingAiSettings
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -298,6 +307,12 @@ fun AppRoot(
         }
     }
 
+    // ---- 作业答题全屏覆盖层 ----
+    // 必须画在 Scaffold 之外：否则会被顶部子标签挤压、底部被悬浮玻璃导航栏遮挡。
+    appState.workFlow?.let { flow ->
+        WorkFlowOverlay(state = appState, flow = flow)
+    }
+
     if (showImportChooser) {
         AlertDialog(
             shape = RoundedCornerShape(RadiusPanel),
@@ -367,6 +382,112 @@ fun AppRoot(
                 pendingUpdate = null
             },
             onDismiss = { pendingUpdate = null },
+        )
+    }
+}
+
+/**
+ * 作业答题全屏覆盖层。
+ *
+ * 为什么要在这里而不是 ChaoxingScreen 内部：
+ * 初版把答题页塞进 AcademicScreen 的子标签内容区，结果：
+ *  1) 顶部仍显示「作业/成绩/考试/空教室」标签行，页面被挤掉一大块；
+ *  2) 底部「重新求解 / 确认交卷」被悬浮玻璃导航栏盖住，点不到。
+ * 全屏页必须画在 Scaffold 的 content 之上，这里用 Surface 铺满并吃掉返回手势。
+ */
+@Composable
+private fun WorkFlowOverlay(state: AppState, flow: WorkFlowState) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val api = remember { ChaoxingApi() }
+    val workApi = remember { ChaoxingWorkApi(api) }
+    val aiSettings = remember { ChaoxingAiSettings.create(context.applicationContext) }
+    val bank = remember {
+        ChaoxingAnswerBank(File(context.applicationContext.filesDir, "chaoxing_answers.json"))
+    }
+    val cookies = state.chaoxingState.cookies
+    var cfg by remember { mutableStateOf(aiSettings.config) }
+    var ui by remember { mutableStateOf(AutoSolveUi(total = flow.session.questions.size)) }
+    var showSettings by remember { mutableStateOf(false) }
+    var session by remember { mutableStateOf(flow.session) }
+
+    androidx.compose.material3.Surface(Modifier.fillMaxSize(), color = Canvas) {
+        ChaoxingAutoSolveScreen(
+            session = session,
+            ui = ui,
+            onSolve = {
+                scope.launch {
+                    ui = ui.copy(
+                        running = true, done = 0, total = session.questions.size,
+                        solved = emptyList(), result = null, error = null,
+                        solvedReady = false, submitted = false,
+                    )
+                    val solver = ChaoxingAutoSolve(workApi, bank, cfg, cookies)
+                    runCatching { solver.solveAll(session) { done, total, cur ->
+                        ui = ui.copy(done = done, total = total, current = cur)
+                    } }
+                        .onSuccess { list ->
+                            ui = ui.copy(running = false, solved = list, solvedReady = true)
+                        }
+                        .onFailure { e ->
+                            ui = ui.copy(running = false, error = "求解失败：${e.message ?: "未知错误"}")
+                        }
+                }
+            },
+            onSubmit = {
+                scope.launch {
+                    ui = ui.copy(submitting = true, error = null)
+                    val solver = ChaoxingAutoSolve(workApi, bank, cfg, cookies)
+                    runCatching { solver.submitAndGrade(session, ui.solved) }
+                        .onSuccess { r ->
+                            ui = ui.copy(
+                                submitting = false,
+                                submitted = r.submitOk,
+                                result = r,
+                                error = if (r.submitOk) null else "交卷失败：${r.message}",
+                            )
+                        }
+                        .onFailure { e ->
+                            ui = ui.copy(submitting = false, error = "交卷失败：${e.message ?: "网络异常"}")
+                        }
+                }
+            },
+            onRedo = {
+                scope.launch {
+                    val base = ui.result ?: return@launch
+                    ui = ui.copy(running = true, error = null)
+                    val solver = ChaoxingAutoSolve(workApi, bank, cfg, cookies)
+                    runCatching {
+                        solver.redoAndResubmit(
+                            session = session,
+                            previous = base,
+                            onSessionRefreshed = { session = it },
+                        ) { done, total, cur ->
+                            ui = ui.copy(done = done, total = total, current = cur)
+                        }
+                    }
+                        .onSuccess { r ->
+                            ui = ui.copy(running = false, result = r, solved = r.solved)
+                        }
+                        .onFailure { e ->
+                            ui = ui.copy(running = false, error = "重做失败：${e.message ?: "网络异常"}")
+                        }
+                }
+            },
+            onClose = { state.closeWorkFlow() },
+            onOpenAiSettings = { showSettings = true },
+        )
+    }
+
+    if (showSettings) {
+        ChaoxingAiSettingsDialog(
+            initial = cfg,
+            onSave = { newCfg ->
+                cfg = newCfg
+                aiSettings.config = newCfg
+                showSettings = false
+            },
+            onDismiss = { showSettings = false },
         )
     }
 }

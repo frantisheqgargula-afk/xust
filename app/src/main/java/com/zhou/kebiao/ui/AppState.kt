@@ -58,6 +58,14 @@ import java.time.format.DateTimeFormatter
 /**
  * 全 App 唯一的状态：管理课表、成绩与绩点、考试安排、主题外观与同步偏好。
  */
+/**
+ * 全屏作业流程状态，由 AppRoot 以覆盖层渲染（不受底部导航栏与子标签挤压）。
+ */
+data class WorkFlowState(
+    val session: com.zhou.kebiao.chaoxing.WorkSession,
+    val autoMode: Boolean = false,
+)
+
 class AppState(
     private val context: Context,
     private val store: TimetableStore,
@@ -79,6 +87,28 @@ class AppState(
 
     var chaoxingState by mutableStateOf(chaoxingStore.load())
         private set
+
+    /**
+     * 作业答题会话：非 null 时由 AppRoot 以**全屏覆盖层**渲染。
+     *
+     * 为什么放到 AppState 而不是 ChaoxingScreen 内部：
+     * 初版把答题页塞在 AcademicScreen 的子标签内容区，结果被顶部的标签行挤压、
+     * 底部被悬浮玻璃导航栏遮挡，操作按钮点不到。全屏页必须画在 Scaffold 内容之上。
+     */
+    var workFlow by mutableStateOf<WorkFlowState?>(null)
+        private set
+
+    fun openWorkFlow(session: com.zhou.kebiao.chaoxing.WorkSession, autoMode: Boolean) {
+        workFlow = WorkFlowState(session = session, autoMode = autoMode)
+    }
+
+    fun updateWorkFlow(transform: (WorkFlowState) -> WorkFlowState) {
+        workFlow = workFlow?.let(transform)
+    }
+
+    fun closeWorkFlow() {
+        workFlow = null
+    }
 
     var parcelState by mutableStateOf(parcelStore.load())
         private set
