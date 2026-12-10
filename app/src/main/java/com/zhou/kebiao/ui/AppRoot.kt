@@ -1,4 +1,4 @@
-package com.zhou.kebiao.ui
+﻿package com.zhou.kebiao.ui
 
 import android.Manifest
 import android.content.pm.PackageManager
@@ -13,11 +13,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DateRange
@@ -411,8 +413,19 @@ private fun WorkFlowOverlay(state: AppState, flow: WorkFlowState) {
     var showSettings by remember { mutableStateOf(false) }
     var session by remember { mutableStateOf(flow.session) }
 
-    androidx.compose.material3.Surface(Modifier.fillMaxSize(), color = Canvas) {
-        ChaoxingAutoSolveScreen(
+    androidx.compose.material3.Surface(
+        Modifier.fillMaxSize(),
+        color = Canvas,
+    ) {
+        // 覆盖层画在 Scaffold 之外，拿不到 Scaffold 的 contentWindowInsets，
+        // 必须自己加状态栏/导航栏内边距，否则「返回」会被状态栏图标压住。
+        Box(
+            Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.statusBars)
+                .windowInsetsPadding(WindowInsets.navigationBars),
+        ) {
+            ChaoxingAutoSolveScreen(
             session = session,
             ui = ui,
             onSolve = {
@@ -477,6 +490,7 @@ private fun WorkFlowOverlay(state: AppState, flow: WorkFlowState) {
             onClose = { state.closeWorkFlow() },
             onOpenAiSettings = { showSettings = true },
         )
+        }
     }
 
     if (showSettings) {

@@ -93,26 +93,27 @@ fun ChaoxingAutoSolveScreen(
                     Modifier
                         .clip(RoundedCornerShape(10.dp))
                         .bouncyClick(onClick = onClose)
-                        .padding(horizontal = 6.dp, vertical = 4.dp),
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
                 ) {
                     Text("‹ 返回", style = TextItem, color = SemanticBlue)
                 }
-                Spacer(Modifier.width(10.dp))
+                Spacer(Modifier.width(8.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
                         session.title.ifBlank { "作业" },
                         style = TextTitle, color = InkPrimary,
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
-                    Row {
-                        Text("共 $total 题", style = TextCaption, color = InkTertiary)
-                        Spacer(Modifier.width(10.dp))
-                        Text("已解 ${ui.done}", style = TextCaption, color = SemanticBlue)
-                        if (ui.unansweredCount > 0) {
-                            Spacer(Modifier.width(10.dp))
-                            Text("失败 ${ui.unansweredCount}", style = TextCaption, color = Coral)
-                        }
-                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("共 $total 题", style = TextCaption, color = InkTertiary)
+                Spacer(Modifier.width(10.dp))
+                Text("已解 ${ui.done}", style = TextCaption, color = SemanticBlue)
+                if (ui.unansweredCount > 0) {
+                    Spacer(Modifier.width(10.dp))
+                    Text("失败 ${ui.unansweredCount}", style = TextCaption, color = Coral)
                 }
             }
             Spacer(Modifier.height(10.dp))
