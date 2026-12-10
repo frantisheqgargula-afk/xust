@@ -1,4 +1,4 @@
-import java.io.FileInputStream
+﻿import java.io.FileInputStream
 import java.util.Properties
 
 plugins {
@@ -27,8 +27,8 @@ android {
         applicationId = "com.xust.helper"
         minSdk = 26
         targetSdk = 36
-        versionCode = 23
-        versionName = "2.2.4-ai-r9"
+        versionCode = 24
+        versionName = "2.2.4-ai-r10"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

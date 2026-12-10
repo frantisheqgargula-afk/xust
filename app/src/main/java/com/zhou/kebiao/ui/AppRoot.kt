@@ -78,8 +78,13 @@ import com.zhou.kebiao.ui.components.LocalBottomBarClearance
 import com.zhou.kebiao.ui.components.liquidTabTransitionSpec
 import com.zhou.kebiao.ui.settings.SettingsScreen
 import com.zhou.kebiao.ui.theme.Canvas
+import com.zhou.kebiao.ui.theme.Coral
+import com.zhou.kebiao.ui.theme.InkSecondary
 import com.zhou.kebiao.ui.theme.RadiusPanel
 import com.zhou.kebiao.ui.theme.SemanticBlue
+import com.zhou.kebiao.ui.theme.TextBodySmall
+import com.zhou.kebiao.ui.theme.TextItem
+import com.zhou.kebiao.ui.theme.TextTitle
 import com.zhou.kebiao.ui.today.TodayScreen
 import com.zhou.kebiao.ui.web.SyncTarget
 import com.zhou.kebiao.ui.web.WebImportScreen
@@ -412,6 +417,32 @@ private fun WorkFlowOverlay(state: AppState, flow: WorkFlowState) {
     var ui by remember { mutableStateOf(AutoSolveUi(total = flow.session.questions.size)) }
     var showSettings by remember { mutableStateOf(false) }
     var session by remember { mutableStateOf(flow.session) }
+    // 「‹ 返回」与系统返回键共用同一套逻辑，避免两处行为不一致
+    var showExitConfirm by remember { mutableStateOf(false) }
+
+    fun requestClose() {
+        // 求解/提交进行中：明确告知，避免"按了返回没反应"被当成卡死
+        if (ui.running || ui.submitting) {
+            ui = ui.copy(error = "正在${if (ui.submitting) "提交" else "求解"}中，请稍候再退出")
+            return
+        }
+        if (ui.solved.isNotEmpty() && !ui.submitted) {   // 已求解未提交 → 二次确认
+            showExitConfirm = true
+        } else {
+            state.closeWorkFlow()
+        }
+    }
+
+    /**
+     * 系统返回键。
+     *
+     * 事故修复：初版覆盖层没有 BackHandler，返回键直接穿透到 Activity，
+     * 表现为"按返回整个 App 直接退出"，而不是回到上一个界面。
+     * 项目里其它全屏页（WebImportScreen / EmptyRoomScreen）都有 BackHandler，这里漏了。
+     */
+    androidx.activity.compose.BackHandler {
+        requestClose()
+    }
 
     androidx.compose.material3.Surface(
         Modifier.fillMaxSize(),
@@ -487,7 +518,7 @@ private fun WorkFlowOverlay(state: AppState, flow: WorkFlowState) {
                         }
                 }
             },
-            onClose = { state.closeWorkFlow() },
+            onClose = { requestClose() },
             onOpenAiSettings = { showSettings = true },
             onClearBank = {
                 bank.clear()
@@ -495,6 +526,33 @@ private fun WorkFlowOverlay(state: AppState, flow: WorkFlowState) {
             },
         )
         }
+    }
+
+    // 已求解但未提交时退出，给一次确认（避免误触返回丢掉整轮求解结果）
+    if (showExitConfirm) {
+        AlertDialog(
+            onDismissRequest = { showExitConfirm = false },
+            shape = RoundedCornerShape(RadiusPanel),
+            title = { Text("退出本次答题？", style = TextTitle) },
+            text = {
+                Text(
+                    "已求解 ${ui.solved.count { it.answered }}/${ui.total} 题但尚未交卷，退出后本次结果不会保存。",
+                    style = TextBodySmall,
+                    color = InkSecondary,
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showExitConfirm = false
+                    state.closeWorkFlow()
+                }) { Text("退出", style = TextItem, color = Coral) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showExitConfirm = false }) {
+                    Text("继续答题", style = TextItem, color = SemanticBlue)
+                }
+            },
+        )
     }
 
     if (showSettings) {
