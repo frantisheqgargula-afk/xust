@@ -1,29 +1,79 @@
 package com.zhou.kebiao.chaoxing
 
 /**
- * 学习通作业 / 章节测验页面解析器（第一步：Parser）。
+ * 学习通作业 / 章节测验页面解析器。
  *
- * 与实现规格相比的三处稳健化（防错题）：
- * 1. 选项不再用一条 `data=".."..>([A-Z])</span>` 合并正则，而是先按 `clearfix answerBg` 切块，
- *    再在块内分别抓 `data` 与 span 内显示文本——属性顺序/嵌套变了也不会错位。
- * 2. 保留每题 `answertype{qid}` 原值（[WorkQuestion.answerTypeRaw]），提交时优先使用。
- * 3. 题干文本/选项文本统一走 [ChaoxingParser.htmlUnescape] + 去标签 + 压缩空白。
+ * ## 第三版：依据真实开源实现重写
+ *
+ * 前两版失败的根因是我照着**自己编的 fixture** 写解析器，测试自然通过，但真实页面完全不同。
+ * 本次结构依据两个真实在用的开源实现核对：
+ *  - TextlineX/chaoxing-ai-assistant（作业 AI 助手油猴脚本）
+ *  - 学习通 AI 助教 / 超星题目提取器（scriptcat 上架）
+ *
+ * ### 真实 DOM 事实（与旧实现的差异）
+ * | 元素 | 真实结构 | 旧实现（错） |
+ * |---|---|---|
+ * | 题目容器 | `.questionLi`，id=`question{id}` 或 `data="{id}"` | 依赖 `class="padBom50 questionLi"` |
+ * | 题干 | **`h3` 的 innerText**（去掉题号与 `(单选题)`） | 依赖 `class="stem_answer"` 容器 |
+ * | 题型 | `typename` 属性，或 `.colorShallow` 里 `(单选题)` | 依赖 `typeName="..."` 属性 |
+ * | 选项容器 | `.answerBg` / `.answer_item` / `.options li` | 依赖 `clearfix answerBg` |
+ * | 选项字母 | **`.num_option` 的 innerText** | 依赖 `span[data="X"]`（真实页面无此属性） |
  *
  * 纯函数、无 Android 依赖，可直接 JVM 单测。
- * 注：正则统一用普通字符串（显式转义），避免 raw string 以引号结尾产生的解析歧义。
+ * 注：正则统一用普通字符串 + 显式转义，避免 raw string 以引号结尾产生歧义。
  */
 object ChaoxingWorkParser {
 
-    /** 每题块：从 `<div class="padBom50 questionLi` 到下一个题块 / ZyBottom / </form> 之前 */
+    /** 题目块：从 questionLi 到下一个 questionLi / ZyBottom / form 结束 */
     private val BLOCK = Regex(
-        "<div class=\"padBom50 questionLi[\\s\\S]*?(?=<div class=\"padBom50 questionLi|<div class=\"ZyBottom|</form>)"
+        "<div[^>]*class=\"[^\"]*questionLi[^\"]*\"[\\s\\S]*?(?=<div[^>]*class=\"[^\"]*questionLi|<div[^>]*class=\"[^\"]*ZyBottom|</form>)"
     )
-    private val QID = Regex("id=\"question(\\d+)\"")
-    private val TYPE = Regex("typeName=\"([^\"]+)\"")
-    private val OPT_SPAN = Regex("<span[^>]*\\bdata=\"([^\"]*)\"[^>]*>([^<]*)</span>")
-    private val OPT_TEXT = Regex("class=\"fl answer_p\"[^>]*>([\\s\\S]*?)</div>")
+
+    /** questionId：优先 id="question123"，其次 data="123"，再次 data-qid */
+    private val QID_ATTRS = listOf(
+        Regex("id=\"question(\\d+)\""),
+        Regex("\\bdata=\"(\\d+)\""),
+        Regex("data-qid=\"(\\d+)\""),
+        Regex("questionId[\"'\\s:=]+(\\d+)"),
+    )
+
+    /** 题型：typename 属性，或 .colorShallow 里的括号内容 */
+    private val TYPE_ATTR = listOf(
+        Regex("typename=\"([^\"]+)\"", RegexOption.IGNORE_CASE),
+        Regex("typeName=\"([^\"]+)\""),
+    )
+    private val TYPE_IN_SHALLOW = Regex(
+        "class=\"[^\"]*colorShallow[^\"]*\"[^>]*>([^<]*)<"
+    )
+    private val TYPE_IN_TEXT = Regex("[（(](单选题|多选题|判断题|填空题|简答题|不定项选择题)[）)]")
+
+    /** 题干：h3 整体内容 */
+    private val H3 = Regex("<h3[^>]*>([\\s\\S]*?)</h3>", RegexOption.IGNORE_CASE)
+
+    /** 选项区起点标记（用于把 h3 之后到第一个选项之间作为题干补充） */
+    private val OPTION_START = listOf(
+        Regex("class=\"[^\"]*answerBg"),
+        Regex("class=\"[^\"]*answer_item"),
+        Regex("<li[^>]*class=\"[^\"]*option"),
+    )
+
+    /** 单个选项块 */
+    private val OPTION_BLOCK = Regex(
+        "<div[^>]*class=\"[^\"]*(?:answerBg|answer_item)[^\"]*\"[\\s\\S]*?(?=<div[^>]*class=\"[^\"]*(?:answerBg|answer_item)|<li[^>]*class=\"[^\"]*option|$)"
+    )
+    /** `.options li` 形式的选项 */
+    private val LI_OPTION = Regex("<li[^>]*>([\\s\\S]*?)</li>")
+
+    /** 选项字母：.num_option / .num_option_dx / b 的文本，或 data 属性 */
+    private val OPT_LETTER_TEXT = Regex(
+        "class=\"[^\"]*(?:num_option|num_option_dx)[^\"]*\"[^>]*>([^<]*)<"
+    )
+    private val OPT_LETTER_DATA = Regex("\\bdata=\"([A-Za-z])\"")
+    /** 选项正文：去掉字母后的剩余文本 */
+    private val OPT_TEXT_CLASS = Regex("class=\"[^\"]*answer_p[^\"]*\"[^>]*>([\\s\\S]*?)</div>")
+
     private val IMG = Regex(
-        "<img[^>]+src=\"(https?://[^\"]+?\\.(?:png|jpe?g|gif|webp))\"",
+        "<img[^>]+src=\"(https?://[^\"]+?)\"",
         RegexOption.IGNORE_CASE,
     )
     private val HIDDEN_INPUT = Regex("<input[^>]*type=\"hidden\"[^>]*>")
@@ -31,18 +81,13 @@ object ChaoxingWorkParser {
     private val ATTR_VALUE = Regex("value=\"([^\"]*)\"")
     private val TAG = Regex("<[^>]+>")
     private val WS = Regex("\\s+")
+    private val LEADING_NUM = Regex("^\\s*\\d+\\s*[.、]?\\s*")
 
-    /**
-     * 解析整张作业页。
-     * @param html 作业详情页 HTML（detailUrl 的响应体）
-     * @param taskUrl 原始 detailUrl，写入 session 供提交/重做当 Referer
-     */
     fun parseSession(html: String, taskUrl: String): WorkSession {
         val form = LinkedHashMap<String, String>()
         HIDDEN_INPUT.findAll(html).forEach { m ->
             val input = m.value
             val name = ATTR_NAME.find(input)?.groupValues?.get(1) ?: return@forEach
-            // answer*/answertype* 是每题动态字段，不放进通用 form（避免污染与误用）
             if (name.startsWith("answer") || name.startsWith("answertype")) return@forEach
             form[name] = ATTR_VALUE.find(input)?.groupValues?.get(1) ?: ""
         }
@@ -51,7 +96,7 @@ object ChaoxingWorkParser {
             courseId = form["courseId"].orEmpty(),
             classId = form["classId"].orEmpty(),
             cpi = form["cpi"].orEmpty(),
-            workId = form["workRelationId"].orEmpty(),
+            workId = form["workRelationId"].orEmpty().ifBlank { form["workId"].orEmpty() },
             answerId = form["workAnswerId"].orEmpty(),
             taskUrl = taskUrl,
             title = form["workName"].orEmpty(),
@@ -62,83 +107,42 @@ object ChaoxingWorkParser {
     }
 
     private fun parseBlock(block: String): WorkQuestion? {
-        val qid = QID.find(block)?.groupValues?.get(1) ?: return null
-        val typeName = TYPE.find(block)?.groupValues?.get(1) ?: "单选题"
-        val typeCode = when {
-            typeName.contains("多选") -> 1
-            typeName.contains("判断") -> 3
-            typeName.contains("填空") -> 2
-            typeName.contains("简答") -> 4
-            else -> 0
-        }
+        val qid = QID_ATTRS.firstNotNullOfOrNull { r -> r.find(block)?.groupValues?.get(1) }
+            ?: return null
+
+        val typeName = resolveTypeName(block)
+        val typeCode = typeCodeOf(typeName)
         val answerTypeRaw = Regex(
             "name=\"answertype" + Regex.escape(qid) + "\"[^>]*value=\"([^\"]*)\""
         ).find(block)?.groupValues?.get(1).orEmpty()
 
-        // 题干区提取：不依赖单一 class 名。
-        // 真机事故复盘：初版硬编码 "class=\"stem_answer\""，真实学习通页面用的是别的容器，
-        // 结果 stemIdx=-1 → 题干文字与图片全空 → 模型只看到选项文字 → 只能瞎编
-        // （表现为所有题"作答 ABD / false"，界面题干列显示"—"）。
-        // 现在多候选回退，并把选项区作为切割边界。
-        val optionsStart = firstOptionsIndex(block)
-        val stemHead = if (optionsStart >= 0) block.substring(0, optionsStart) else block
+        // ---------- 题干：h3 + 选项前的补充内容 ----------
+        val h3Raw = H3.find(block)?.groupValues?.get(1).orEmpty()
+        // h3 里含题号与题型标签，去掉后即为题干文字
+        val h3Text = cleanStem(h3Raw)
 
-        // 候选容器，按优先级尝试；命中哪一个就从它后面开始算题干
-        val stemContainers = listOf(
-            "class=\"stem_answer\"",
-            "class=\"stemAnswer\"",
-            "class=\"questionStem\"",
-            "class=\"stem\"",
-            "class=\"Zy_questionStem\"",
-            "class=\"mark_content\"",
-        )
-        var candidateArea = ""
-        for (marker in stemContainers) {
-            val i = stemHead.indexOf(marker)
-            if (i >= 0) {
-                val close = stemHead.indexOf('>', i)
-                if (close >= 0) {
-                    candidateArea = stemHead.substring(close + 1)
-                    break
-                }
-            }
+        // h3 之后、第一个选项之前的内容（图片题干 / 多段文字常放这里）
+        val optStart = firstOptionStart(block)
+        val afterH3 = run {
+            val h3End = block.indexOf("</h3>", ignoreCase = true)
+            if (h3End < 0) return@run ""
+            val from = h3End + 5
+            val to = if (optStart > from) optStart else block.length
+            block.substring(from, to)
         }
-        // 容器全都没命中：直接拿题头（去掉 <h3> 题号/题型那一行）当题干区
-        if (candidateArea.isBlank()) {
-            candidateArea = stripQuestionHeading(stemHead)
+        val afterH3Text = cleanStem(afterH3)
+
+        val stemImages = IMG.findAll(h3Raw + afterH3).map { it.groupValues[1] }.toList()
+        // 题干文本：h3 的文字为主；h3 为空时用其后内容；两者都空则空
+        val stemText = when {
+            h3Text.isNotBlank() && afterH3Text.isNotBlank() && !afterH3Text.contains(h3Text) ->
+                "$h3Text $afterH3Text".trim()
+            h3Text.isNotBlank() -> h3Text
+            else -> afterH3Text
         }
 
-        val stemImages = IMG.findAll(candidateArea).map { it.groupValues[1] }.toList()
-        val stemText = cleanText(candidateArea)
-
-        // 选项：按已知分隔符切；都切不出来时退化为"块内所有 option span"
-        val chunks = when {
-            block.contains("clearfix answerBg") -> block.split("clearfix answerBg").drop(1)
-            block.contains("answerBg") -> block.split("answerBg").drop(1)
-            else -> emptyList()
-        }
-        val rawOptions = if (chunks.isNotEmpty()) {
-            chunks.mapNotNull { chunk ->
-                val span = OPT_SPAN.find(chunk) ?: return@mapNotNull null
-                WorkOption(
-                    display = span.groupValues[2].trim(),
-                    data = span.groupValues[1],
-                    text = OPT_TEXT.find(chunk)?.groupValues?.get(1)?.let { cleanText(it) } ?: "",
-                    imageUrl = IMG.find(chunk)?.groupValues?.get(1).orEmpty(),
-                )
-            }
-        } else {
-            // 退化：在整块里按每个 option span 往后截一段
-            OPT_SPAN.findAll(block).map { m ->
-                val tail = block.substring(m.range.last + 1)
-                WorkOption(
-                    display = m.groupValues[2].trim(),
-                    data = m.groupValues[1],
-                    text = OPT_TEXT.find(tail)?.groupValues?.get(1)?.let { cleanText(it) } ?: "",
-                    imageUrl = IMG.find(tail)?.groupValues?.get(1).orEmpty(),
-                )
-            }.toList()
-        }
+        // ---------- 选项 ----------
+        val options = parseOptions(block)
 
         return WorkQuestion(
             qid = qid,
@@ -146,34 +150,123 @@ object ChaoxingWorkParser {
             typeCode = typeCode,
             stemImages = stemImages,
             stemText = stemText,
-            options = rawOptions,
+            options = options,
             answerTypeRaw = answerTypeRaw,
         )
     }
 
-    /** 第一个选项块在题块中的起始下标（用于把"题头"和"选项区"切开） */
-    private fun firstOptionsIndex(block: String): Int {
-        val markers = listOf("clearfix answerBg", "answerBg", "class=\"answer_p\"")
-        var best = -1
-        for (m in markers) {
-            val i = block.indexOf(m)
-            if (i >= 0 && (best < 0 || i < best)) best = i
+    /** 题型名：typename 属性 → colorShallow → 全文括号 → 默认单选 */
+    private fun resolveTypeName(block: String): String {
+        TYPE_ATTR.firstNotNullOfOrNull { r -> r.find(block)?.groupValues?.get(1)?.trim() }
+            ?.let { return it }
+        TYPE_IN_SHALLOW.find(block)?.groupValues?.get(1)?.let { s ->
+            TYPE_IN_TEXT.find(s)?.groupValues?.get(1)?.let { return it }
+            val t = s.trim()
+            if (t.isNotBlank() && t.length <= 8) return t
         }
-        if (best < 0) return -1
-        // 回退到该分隔符所属标签的 '<'，避免把标签名切一半
-        val lt = block.lastIndexOf('<', best)
-        return if (lt >= 0) lt else best
+        TYPE_IN_TEXT.find(block)?.groupValues?.get(1)?.let { return it }
+        return "单选题"
     }
 
-    /** 去掉题头里的 <h3>题号+题型</h3> 与隐藏 input，剩下当题干 */
-    private fun stripQuestionHeading(head: String): String {
-        val noInputs = HIDDEN_INPUT.replace(head, " ")
-        // 去掉第一个 <h3>...</h3>（题号 + 题型标签）
-        return Regex("<h3[\\s\\S]*?</h3>", RegexOption.IGNORE_CASE).replace(noInputs, " ")
+    private fun typeCodeOf(name: String): Int = when {
+        name.contains("多选") || name.contains("不定项") -> 1
+        name.contains("判断") -> 3
+        name.contains("填空") -> 2
+        name.contains("简答") -> 4
+        else -> 0
     }
 
-    private fun cleanText(raw: String): String {
+    private fun firstOptionStart(block: String): Int {
+        for (r in OPTION_START) {
+            val m = r.find(block) ?: continue
+            val lt = block.lastIndexOf('<', m.range.first)
+            return if (lt >= 0) lt else m.range.first
+        }
+        return -1
+    }
+
+    /**
+     * 选项解析（三套结构）：
+     *  1. `.answerBg` / `.answer_item` 块：字母取 `.num_option` 文本，正文取 `.answer_p` 或整块去字母
+     *  2. `.options li`：每个 li 一个选项
+     *  3. 兜底：全文里的 num_option span
+     */
+    private fun parseOptions(block: String): List<WorkOption> {
+        val blocks = OPTION_BLOCK.findAll(block).map { it.value }.toList()
+        if (blocks.size >= 2) {
+            val parsed = blocks.mapNotNull { parseOneOption(it) }
+            if (parsed.size >= 2) return normalizeLetters(parsed)
+        }
+        // .options li 结构
+        val liBlocks = LI_OPTION.findAll(block).map { it.value }.toList()
+        if (liBlocks.size >= 2) {
+            val parsed = liBlocks.mapNotNull { parseOneOption(it) }
+            if (parsed.size >= 2) return normalizeLetters(parsed)
+        }
+        // 兜底：整块里所有带 num_option 的片段
+        val fallback = Regex(
+            "<[^>]*class=\"[^\"]*(?:num_option|num_option_dx)[^\"]*\"[\\s\\S]*?(?=<[^>]*class=\"[^\"]*(?:num_option|num_option_dx)|$)"
+        ).findAll(block).mapNotNull { parseOneOption(it.value) }.toList()
+        return normalizeLetters(fallback)
+    }
+
+    /** 单个选项：字母优先 .num_option 文本，其次 data 属性，最后按序号 A/B/C/D */
+    private fun parseOneOption(chunk: String): WorkOption? {
+        val letterText = OPT_LETTER_TEXT.find(chunk)?.groupValues?.get(1)
+            ?.let { cleanInline(it) }
+            ?.replace(".", "")
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+        val letterData = OPT_LETTER_DATA.find(chunk)?.groupValues?.get(1)
+        val display = letterText ?: letterData ?: return null
+
+        val bodyText = OPT_TEXT_CLASS.find(chunk)?.groupValues?.get(1)?.let { cleanInline(it) }
+            ?: run {
+                // 去掉字母 span 后的剩余
+                val noLetter = OPT_LETTER_TEXT.replace(chunk, " ")
+                cleanInline(noLetter)
+            }
+        val img = IMG.find(chunk)?.groupValues?.get(1).orEmpty()
+        return WorkOption(display = display, data = display, text = bodyText, imageUrl = img)
+    }
+
+    /**
+     * 统一字母：判断题的显示文本是「对/错」，true/false 才是提交值；
+     * 其余题若字母不是 A-Z（例如被加密字体替换），按出现顺序赋 A/B/C/D。
+     */
+    private fun normalizeLetters(options: List<WorkOption>): List<WorkOption> {
+        if (options.size == 2) {
+            val yes = options.firstOrNull { it.display.contains("对") || it.display.contains("正") || it.display.contains("是") }
+            val no = options.firstOrNull { it.display.contains("错") || it.display.contains("否") }
+            if (yes != null && no != null) {
+                return listOf(
+                    yes.copy(display = "对", data = "true"),
+                    no.copy(display = "错", data = "false"),
+                )
+            }
+        }
+        return options.mapIndexed { i, o ->
+            val letter = o.display.trim()
+            if (letter.matches(Regex("[A-Za-z]"))) {
+                o.copy(display = letter.uppercase(), data = letter.uppercase())
+            } else {
+                val fallback = ('A' + i)
+                o.copy(display = fallback.toString(), data = fallback.toString())
+            }
+        }
+    }
+
+    /** 题干清洗：去 HTML、去题号前缀、去题型括号、压空白 */
+    private fun cleanStem(raw: String): String {
+        var s = cleanInline(raw)
+        s = LEADING_NUM.replace(s, "")
+        // 去掉残留的题型括号，如 (单选题)
+        s = Regex("[（(]\\s*(?:单选题|多选题|判断题|填空题|简答题|不定项选择题)\\s*[）)]").replace(s, " ")
+        return WS.replace(s, " ").trim()
+    }
+
+    private fun cleanInline(raw: String): String {
         val stripped = TAG.replace(raw, " ")
-        return ChaoxingParser.htmlUnescape(stripped).replace(WS, " ").trim()
+        return ChaoxingParser.htmlUnescape(stripped)
     }
 }

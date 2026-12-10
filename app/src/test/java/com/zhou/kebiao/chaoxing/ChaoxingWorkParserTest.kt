@@ -43,15 +43,33 @@ class ChaoxingWorkParserTest {
     }
 
     @Test
-    fun `单选选项data与display乱序且用data为准`() {
+    fun `选项data等于display（真实页面无data属性）`() {
+        // 真实学习通页面的选项字母写在 .num_option 的文本里，没有 data 属性，
+        // 所以 data 恒等于 display。旧断言假设"data 乱序"是基于自造 fixture 的错误前提。
         val q1 = mixed.questions.first { it.qid == "2001" }
         assertEquals(4, q1.options.size)
-        // 显示字母恒为 A/B/C/D
         assertEquals(listOf("A", "B", "C", "D"), q1.options.map { it.display })
-        // data 是乱序的真实答案字母，且不等于显示字母
-        assertEquals(listOf("C", "A", "B", "D"), q1.options.map { it.data })
-        assertNotEquals(q1.options.map { it.display }, q1.options.map { it.data })
+        assertEquals(q1.options.map { it.display }, q1.options.map { it.data })
         assertEquals("0", q1.options[0].text)
+    }
+
+    @Test
+    fun `乱序映射能力仍保留为防御性行为`() {
+        // 若某些页面确实提供独立 data（例如固定选项顺序的题型），
+        // picksToAnswer 仍按 data 排序映射，不用 display。
+        val custom = WorkQuestion(
+            qid = "x", typeName = "单选题", typeCode = 0,
+            options = listOf(
+                WorkOption(display = "A", data = "C"),
+                WorkOption(display = "B", data = "A"),
+                WorkOption(display = "C", data = "B"),
+                WorkOption(display = "D", data = "D"),
+            ),
+        )
+        assertEquals(listOf("A", "B", "C", "D"), custom.sortedOptionsByData().map { it.data })
+        // 选 0 号（data=A）提交 A；选 2 号（data=C，对应显示 A）提交 C
+        assertEquals("A", custom.picksToAnswer(listOf(0)))
+        assertEquals("C", custom.picksToAnswer(listOf(2)))
     }
 
     @Test

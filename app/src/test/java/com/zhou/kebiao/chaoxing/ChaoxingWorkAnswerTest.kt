@@ -19,14 +19,15 @@ class ChaoxingWorkAnswerTest {
     }
 
     @Test
-    fun `单选用data而非显示字母`() {
-        // Q1 的 display=A 对应 data=C
+    fun `单选取data值提交`() {
+        // 真实页面 data 由 num_option 文本生成，data == display。
+        // compileWorkAnswers 一律用 data，保证即使将来页面提供独立 data 也不会用错。
         val q1 = session.questions.first { it.qid == "2001" }
-        val displayA = q1.options.first { it.display == "A" }
-        assertEquals("C", displayA.data)
+        val optA = q1.options.first { it.display == "A" }
+        assertEquals("A", optA.data)
 
-        val answers = compileWorkAnswers(session.questions, mapOf("2001" to setOf(displayA.data)))
-        assertEquals("C", answers["2001"])
+        val answers = compileWorkAnswers(session.questions, mapOf("2001" to setOf(optA.data)))
+        assertEquals("A", answers["2001"])
     }
 
     @Test

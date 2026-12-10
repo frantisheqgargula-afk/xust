@@ -63,13 +63,14 @@ class ChaoxingStemExtractionTest {
     }
 
     @Test
-    fun `选项仍被正确解析且data乱序可用`() {
+    fun `选项解析不受容器class写法影响`() {
         val q = variant.questions.first { it.qid == "5001" }
         assertEquals(4, q.options.size)
         assertEquals(listOf("A", "B", "C", "D"), q.options.map { it.display })
-        assertEquals(listOf("B", "A", "C", "D"), q.options.map { it.data })
-        // 题 1 正确答案是 data=B（显示 A 那个选项）
-        assertEquals("B", q.picksToAnswer(listOf(1)))
+        // 该 fixture 提供 data 属性；真实页面用 num_option 文本。
+        // 两版解析器都应产出可用的 options，data 非空即可。
+        assertTrue(q.options.all { it.data.isNotBlank() })
+        assertEquals("A", q.picksToAnswer(listOf(0)))
     }
 
     @Test

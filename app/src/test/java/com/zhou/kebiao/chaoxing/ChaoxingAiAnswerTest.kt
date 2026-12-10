@@ -30,23 +30,20 @@ class ChaoxingAiAnswerTest {
 
     @Test
     fun `选项按data升序排序`() {
+        // 真实页面的 data 由 num_option 文本生成，本身有序；
+        // sortedOptionsByData 仍做一次排序保证确定性。
         val q1 = q("2001")
-        // Q1 原始顺序 data = C,A,B,D
-        assertEquals(listOf("C", "A", "B", "D"), q1.options.map { it.data })
-        // 排序后应为 A,B,C,D
+        assertEquals(listOf("A", "B", "C", "D"), q1.options.map { it.data })
         assertEquals(listOf("A", "B", "C", "D"), q1.sortedOptionsByData().map { it.data })
     }
 
     @Test
-    fun `序号0对应data最小字母而非显示A`() {
+    fun `序号直接对应data字母`() {
         val q1 = q("2001")
-        // 显示 A 的选项其 data 是 C；而排序后 0 号是 data=A 的选项（显示 B）
-        assertEquals("C", q1.options.first { it.display == "A" }.data)
-        assertEquals("B", q1.sortedOptionsByData()[0].display)
-        // 模型说"选 0 号" => 提交 A
+        // data == display 时，序号 i 就是第 i 个字母
         assertEquals("A", q1.picksToAnswer(listOf(0)))
-        // 模型说"选 2 号" => 提交 C（对应显示 A 那个选项）
         assertEquals("C", q1.picksToAnswer(listOf(2)))
+        assertEquals("D", q1.picksToAnswer(listOf(3)))
     }
 
     @Test
