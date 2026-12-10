@@ -92,6 +92,7 @@ import com.zhou.kebiao.ui.theme.SemanticBlue
 import com.zhou.kebiao.ui.theme.ShadowSoft
 import com.zhou.kebiao.ui.theme.Surface
 import com.zhou.kebiao.ui.theme.SurfaceMuted
+import com.zhou.kebiao.ui.theme.TextBody
 import com.zhou.kebiao.ui.theme.TextBodySmall
 import com.zhou.kebiao.ui.theme.TextCaption
 import com.zhou.kebiao.ui.theme.TextItem
