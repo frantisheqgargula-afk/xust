@@ -1,4 +1,4 @@
-﻿package com.zhou.kebiao.ui
+package com.zhou.kebiao.ui
 
 import android.Manifest
 import android.content.pm.PackageManager
@@ -489,6 +489,10 @@ private fun WorkFlowOverlay(state: AppState, flow: WorkFlowState) {
             },
             onClose = { state.closeWorkFlow() },
             onOpenAiSettings = { showSettings = true },
+            onClearBank = {
+                bank.clear()
+                ui = AutoSolveUi(total = session.questions.size)
+            },
         )
         }
     }

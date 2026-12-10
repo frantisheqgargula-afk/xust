@@ -43,11 +43,32 @@ class ChaoxingAnswerBank(
         return AiAnswer(letters = e.answer, confidence = 1f)
     }
 
+    /**
+     * 写入答案。
+     *
+     * 门槛（事故修复）：题干与选项都为空时不写。
+     * 真机事故里，题干解析失败的题被写入缓存，之后所有题命中同一条错误答案，
+     * 而缓存命中的 confidence 恒为 1.0，绕过了所有低置信度告警。
+     */
     fun put(q: WorkQuestion, letters: String, scoreRatio: Float = 1.0f) {
+        if (letters.isBlank()) return
+        if (!hasUsableIdentity(q)) return
         val k = keyOf(q)
-        if (k.isBlank() || letters.isBlank()) return
+        if (k.isBlank()) return
         map[k] = AnswerBankEntry(answer = letters, hits = (map[k]?.hits ?: 0) + 1, scoreRatio = scoreRatio)
         trimIfNeeded()
+    }
+
+    /**
+     * 这道题是否有足够的身份信息去做缓存键。
+     * 题干文字/题干图/选项文字至少要有两样，否则不可信。
+     */
+    private fun hasUsableIdentity(q: WorkQuestion): Boolean {
+        var signals = 0
+        if (q.stemText.isNotBlank()) signals++
+        if (q.stemImages.any { it.isNotBlank() }) signals++
+        if (q.options.any { it.text.isNotBlank() }) signals++
+        return signals >= 2
     }
 
     /** 错题自愈：删掉这条错误缓存，下一轮重新问模型。 */

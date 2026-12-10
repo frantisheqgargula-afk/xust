@@ -120,13 +120,26 @@ fun WorkQuestion.picksToAnswer(indices: Collection<Int>): String {
 /**
  * 题干指纹：用于本地答案库命中。
  *
- * 只用**题干**（首张题干图 URL，或题干文本），不含选项顺序——
- * 所以重做导致选项重排后缓存依然命中；选项文案相同但题干不同的题不会误命中。
+ * ## 事故修复（v2）
+ * 初版只用题干，导致两个严重后果：
+ *  1. 题干解析失败时指纹为空/雷同 → **所有题共用同一个缓存键**，
+ *     一道题的答案被套用到整张卷子（真机表现为 Q3-Q7 全是 BCD/B）。
+ *  2. 只看题干不看选项，同题干不同选项的题会错误命中。
+ *
+ * 现在把**选项文本也纳入指纹**：题干 + 全部选项文字一起哈希。
+ * 这样即使题干为空，也不会与其它题撞键；选项变了也不会误命中。
+ * 判断题这类选项固定为「对/错」的题，仍然只有题干参与区分。
  */
 fun WorkQuestion.stemFingerprint(): String {
-    val raw = stemImages.firstOrNull()?.takeIf { it.isNotBlank() }
+    val stemPart = stemImages.firstOrNull()?.takeIf { it.isNotBlank() }
         ?: stemText.trim()
-    return if (raw.isBlank()) "" else sha256Hex(raw)
+    // 选项文本（按 data 排序，避免顺序差异影响指纹；但同一题的选项集合是稳定的）
+    val optPart = sortedOptionsByData()
+        .joinToString("|") { "${it.data}:${it.text.trim()}" }
+    if (stemPart.isBlank() && optPart.isBlank()) return ""
+    // 用题型 + 题干 + 选项一起做键，杜绝跨题撞键
+    val raw = "t$typeCode||$stemPart||$optPart"
+    return sha256Hex(raw)
 }
 
 internal fun sha256Hex(input: String): String {

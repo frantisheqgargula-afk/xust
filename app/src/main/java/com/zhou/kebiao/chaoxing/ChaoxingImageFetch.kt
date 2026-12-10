@@ -37,7 +37,13 @@ object ImageFetch {
 
     /**
      * 抓图 → 铺白底 → 缩放 → JPEG → base64。
-     * @return base64 字符串；失败返回 null（调用方应据此记录"取图失败"）
+     *
+     * 事故修复：超星图片托管在 p.ananas.chaoxing.com 等**独立子域**，
+     * 若 Cookie 处理不当（例如只带原始 host 的 Cookie）会 403/404。
+     * 这里用两级尝试：
+     *   1) 带上全部 Cookie（学习通的图片鉴权通常接受主站 Cookie）
+     *   2) 失败后尝试不带 Cookie 的裸请求（部分公共图片资源可直连）
+     * 并把 HTTP 状态码写进日志，便于定位是鉴权问题还是地址问题。
      */
     suspend fun toBase64(
         url: String,
@@ -46,30 +52,13 @@ object ImageFetch {
         quality: Int = JPEG_QUALITY,
     ): String? = withContext(Dispatchers.IO) {
         if (url.isBlank()) return@withContext null
-        val bytes = runCatching {
-            val req = Request.Builder()
-                .url(url)
-                .header("User-Agent", ChaoxingApi.UA)
-                .header("Referer", "https://mooc1.chaoxing.com/")
-                .apply {
-                    if (cookies.isNotEmpty()) {
-                        header("Cookie", cookies.entries.joinToString("; ") { "${it.key}=${it.value}" })
-                    }
-                }
-                .build()
-            client.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) {
-                    Log.w(TAG, "取图失败 HTTP ${resp.code} url=${url.take(120)}")
-                    return@use null
-                }
-                resp.body?.bytes()
-            }
-        }.getOrNull()
 
-        if (bytes == null || bytes.isEmpty()) {
-            Log.w(TAG, "取图为空 url=${url.take(120)}")
-            return@withContext null
-        }
+        val bytes = fetchBytes(url, cookies, withCookies = true)
+            ?: fetchBytes(url, cookies, withCookies = false)
+            ?: run {
+                Log.w(TAG, "取图彻底失败 url=${url.take(120)}")
+                return@withContext null
+            }
 
         val decoded = decodeScaled(bytes, maxEdge)
         if (decoded == null) {
@@ -93,6 +82,40 @@ object ImageFetch {
         Log.d(TAG, "取图成功 ${w}x${h} jpeg=${out.size()}B b64=${b64.length}B url=${url.take(80)}")
         b64
     }
+
+    private fun fetchBytes(
+        url: String,
+        cookies: Map<String, String>,
+        withCookies: Boolean,
+    ): ByteArray? = runCatching {
+        val req = Request.Builder()
+            .url(url)
+            .header("User-Agent", ChaoxingApi.UA)
+            .header("Referer", "https://mooc1.chaoxing.com/")
+            .header("Accept", "image/*,*/*;q=0.8")
+            .apply {
+                if (withCookies && cookies.isNotEmpty()) {
+                    header("Cookie", cookies.entries.joinToString("; ") { "${it.key}=${it.value}" })
+                }
+            }
+            .build()
+        client.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) {
+                Log.w(
+                    TAG,
+                    "取图 HTTP ${resp.code} cookie=${withCookies} host=${resp.request.url.host} url=${url.take(100)}",
+                )
+                return@use null
+            }
+            val b = resp.body?.bytes()
+            if (b == null || b.isEmpty()) {
+                Log.w(TAG, "取图空体 cookie=$withCookies url=${url.take(100)}")
+                return@use null
+            }
+            Log.d(TAG, "取图原始 ${b.size}B cookie=$withCookies host=${resp.request.url.host}")
+            b
+        }
+    }.getOrNull()
 
     /**
      * 把带 alpha 的图铺到白底上。

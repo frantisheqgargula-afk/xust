@@ -1,6 +1,7 @@
-package com.zhou.kebiao.chaoxing
+﻿package com.zhou.kebiao.chaoxing
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -81,6 +82,7 @@ fun ChaoxingAutoSolveScreen(
     onRedo: () -> Unit,
     onClose: () -> Unit,
     onOpenAiSettings: () -> Unit,
+    onClearBank: () -> Unit = {},
 ) {
     val total = if (ui.total > 0) ui.total else session.questions.size
     val progress = if (total == 0) 0f else ui.done.toFloat() / total
@@ -229,9 +231,31 @@ fun ChaoxingAutoSolveScreen(
                     ActionButton("AI 设置", enabled = !ui.running, weight = 0.5f, filled = false, onClick = onOpenAiSettings)
                 }
             }
+            // 缓存命中的答案 confidence 恒为 1.0，会绕过所有告警。
+            // 逐个清除太麻烦，这里给一个显式出口：清空本地答案库后重新求解。
+            if (ui.cacheCount > 0 && !ui.running) {
+                Text(
+                    "本次有 ${ui.cacheCount} 题来自本地缓存。若怀疑缓存已被污染，可清空后重解。",
+                    style = TextCaption,
+                    color = InkTertiary,
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
+                )
+                Text(
+                    "清空本地答案库并重新求解",
+                    style = TextCaption.copy(fontWeight = FontWeight.SemiBold),
+                    color = Coral,
+                    modifier = Modifier
+                        .padding(horizontal = 4.dp, vertical = 2.dp)
+                        .clickable(onClick = onClearBank),
+                )
+            }
         }
     }
 }
+
+/** 缓存命中题数，供 UI 显示提示 */
+private val AutoSolveUi.cacheCount: Int
+    get() = solved.count { it.source == ChaoxingAutoSolve.Source.CACHE }
 
 @Composable
 private fun RowScope.ActionButton(
