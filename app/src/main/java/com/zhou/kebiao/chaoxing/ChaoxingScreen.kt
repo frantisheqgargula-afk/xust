@@ -443,13 +443,42 @@ fun ChaoxingScreen(state: AppState) {
             onClose = { workSession = null },
             onSubmit = { answers, onResult ->
                 scope.launch {
-                    runCatching { workApi.submit(saved.cookies, s, answers) }
-                        .onSuccess { ok ->
-                            onResult(ok, if (ok) "已提交 ${answers.size}/${s.questions.size} 题" else "服务端未返回 success")
+                    runCatching {
+                        val outcome = workApi.submit(saved.cookies, s, answers)
+                        val graded = if (outcome.ok) {
+                            runCatching { workApi.fetchResult(saved.cookies, s, outcome) }
+                                .getOrElse { WorkResult(totalScore = outcome.score, fullScore = s.fullScore) }
+                        } else {
+                            WorkResult(fullScore = s.fullScore)
                         }
+                        outcome to graded
+                    }
+                        .onSuccess { (outcome, graded) -> onResult(outcome, graded) }
                         .onFailure { e ->
-                            onResult(false, e.message ?: "网络异常")
+                            onResult(
+                                WorkSubmitOutcome(false, e.message ?: "网络异常"),
+                                WorkResult(fullScore = s.fullScore),
+                            )
                         }
+                }
+            },
+            onRedo = { onDone ->
+                scope.launch {
+                    runCatching { workApi.redo(saved.cookies, s) }
+                        .onSuccess { ok ->
+                            if (!ok) {
+                                onDone(false, "服务端未返回成功")
+                            } else {
+                                // 重做后选项重新乱序：必须重新取页
+                                runCatching { workApi.openWork(saved.cookies, s.taskUrl) }
+                                    .onSuccess { fresh ->
+                                        workSession = fresh
+                                        onDone(true, "")
+                                    }
+                                    .onFailure { e -> onDone(false, "重做后重新取题失败：${e.message ?: "请重试"}") }
+                            }
+                        }
+                        .onFailure { e -> onDone(false, e.message ?: "网络异常") }
                 }
             },
             onDryRun = { answers ->

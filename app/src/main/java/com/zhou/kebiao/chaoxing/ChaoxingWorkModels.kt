@@ -70,3 +70,53 @@ fun compileWorkAnswers(
         else -> sel.sorted().first()
     }
 }.toMap()
+
+// ===================== 第四步：交卷结果与得分页 =====================
+
+/** 交卷返回：是否成功、服务端消息、是否可直接拿到结果页地址。 */
+data class WorkSubmitOutcome(
+    val ok: Boolean,
+    val message: String = "",
+    /** 服务端在响应里直接给出的结果/分析页地址（若有） */
+    val resultUrl: String = "",
+    /** 部分测验交卷即返回分数 */
+    val score: String = "",
+)
+
+/** 单题的判分结果（得分页解析而来）。 */
+data class WorkQuestionResult(
+    val qid: String,
+    /** true=对，false=错，null=页面未标注（如填空/简答待人工判） */
+    val correct: Boolean? = null,
+    val myAnswer: String = "",
+    val rightAnswer: String = "",
+    val score: String = "",
+    val typeName: String = "",
+)
+
+/** 整张作业的得分页结果。 */
+data class WorkResult(
+    val totalScore: String = "",
+    val fullScore: String = "",
+    val questions: List<WorkQuestionResult> = emptyList(),
+) {
+    val wrongQuestions: List<WorkQuestionResult> get() = questions.filter { it.correct == false }
+    val rightCount: Int get() = questions.count { it.correct == true }
+    val wrongCount: Int get() = questions.count { it.correct == false }
+    val gradedCount: Int get() = questions.count { it.correct != null }
+
+    /** 得分是否解析成功（用于 UI 决定是否值得展示） */
+    val hasScore: Boolean get() = totalScore.isNotBlank()
+
+    fun summary(): String = buildString {
+        if (hasScore) {
+            append("得分 $totalScore")
+            if (fullScore.isNotBlank()) append(" / $fullScore")
+        } else {
+            append("已交卷")
+        }
+        if (gradedCount > 0) {
+            append(" · 对 $rightCount 错 $wrongCount")
+        }
+    }
+}

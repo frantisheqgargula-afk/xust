@@ -67,6 +67,9 @@ data class WorkUi(
     val busy: Boolean = false,
     val error: String? = null,
     val result: String? = null,
+    /** 交卷得分页解析结果；非 null 时展示结果面板 */
+    val graded: WorkResult? = null,
+    val showWrongDialog: Boolean = false,
 )
 
 @Composable
@@ -74,7 +77,8 @@ fun ChaoxingWorkScreen(
     session: WorkSession,
     cookies: Map<String, String>,
     onClose: () -> Unit,
-    onSubmit: (answers: Map<String, String>, onResult: (Boolean, String) -> Unit) -> Unit,
+    onSubmit: (answers: Map<String, String>, onResult: (WorkSubmitOutcome, WorkResult) -> Unit) -> Unit,
+    onRedo: (onDone: (Boolean, String) -> Unit) -> Unit = { cb -> cb(false, "未接入重做") },
     onDryRun: (answers: Map<String, String>) -> Unit = {},
 ) {
     var ui by remember { mutableStateOf(WorkUi()) }
@@ -138,8 +142,32 @@ fun ChaoxingWorkScreen(
             )
         }
 
-        // ---------- 题目区 ----------
-        if (total == 0) {
+        // ---------- 主体：答题 / 结果面板 ----------
+        val graded = ui.graded
+        if (graded != null) {
+            LazyColumn(
+                Modifier.fillMaxWidth().weight(1f),
+                contentPadding = PaddingValues(14.dp),
+            ) {
+                item {
+                    WorkResultSheet(
+                        session = session,
+                        result = graded,
+                        busy = ui.busy,
+                        onRedo = {
+                            ui = ui.copy(busy = true, error = null)
+                            onRedo { ok, msg ->
+                                ui = ui.copy(busy = false)
+                                if (ok) ui = ui.copy(result = "重做成功，请按新选项重新作答")
+                                else ui = ui.copy(error = "重做失败：$msg")
+                            }
+                        },
+                        onShowWrong = { ui = ui.copy(showWrongDialog = true) },
+                        onClose = onClose,
+                    )
+                }
+            }
+        } else if (total == 0) {
             Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                 Text("该作业没有解析到题目", style = TextBody, color = InkTertiary)
             }
@@ -173,39 +201,44 @@ fun ChaoxingWorkScreen(
             }
         }
 
-        // ---------- 底部操作栏 ----------
-        Row(
-            Modifier.fillMaxWidth().background(Surface).padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            BottomAction("上一题", enabled = ui.idx > 0 && !ui.busy) {
-                ui = ui.copy(idx = (ui.idx - 1).coerceAtLeast(0))
-            }
-            Spacer(Modifier.width(8.dp))
-            BottomAction("答题卡", enabled = !ui.busy) { showCard = true }
-            Spacer(Modifier.weight(1f))
-            BottomAction("下一题", enabled = ui.idx < total - 1 && !ui.busy) {
-                ui = ui.copy(idx = (ui.idx + 1).coerceAtMost(total - 1))
-            }
-            Spacer(Modifier.width(8.dp))
-            Box(
+        // ---------- 底部操作栏（仅答题状态显示）----------
+        if (ui.graded == null) {
+            Row(
                 Modifier
-                    .clip(RoundedCornerShape(RadiusCard))
-                    .background(if (answeredCount == 0 || ui.busy) DividerLine else SemanticBlue)
-                    .bouncyClick(enabled = answeredCount > 0 && !ui.busy) { showSubmitConfirm = true }
-                    .padding(horizontal = 18.dp, vertical = 10.dp),
+                    .fillMaxWidth()
+                    .background(Surface)
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (ui.busy) {
-                    CircularProgressIndicator(Modifier.size(16.dp), color = Color.White, strokeWidth = 2.dp)
-                } else {
-                    Text("交卷", style = TextItem, color = Color.White)
+                BottomAction("上一题", enabled = ui.idx > 0 && !ui.busy) {
+                    ui = ui.copy(idx = (ui.idx - 1).coerceAtLeast(0))
+                }
+                Spacer(Modifier.width(8.dp))
+                BottomAction("答题卡", enabled = !ui.busy) { showCard = true }
+                Spacer(Modifier.weight(1f))
+                BottomAction("下一题", enabled = ui.idx < total - 1 && !ui.busy) {
+                    ui = ui.copy(idx = (ui.idx + 1).coerceAtMost(total - 1))
+                }
+                Spacer(Modifier.width(8.dp))
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(RadiusCard))
+                        .background(if (answeredCount == 0 || ui.busy) DividerLine else SemanticBlue)
+                        .bouncyClick(enabled = answeredCount > 0 && !ui.busy) { showSubmitConfirm = true }
+                        .padding(horizontal = 18.dp, vertical = 10.dp),
+                ) {
+                    if (ui.busy) {
+                        CircularProgressIndicator(Modifier.size(16.dp), color = Color.White, strokeWidth = 2.dp)
+                    } else {
+                        Text("交卷", style = TextItem, color = Color.White)
+                    }
                 }
             }
-        }
 
-        // 调试用：dry-run 打印表单（规格要求"先 dry-run 打印 form"）
-        TextButton(onClick = { onDryRun(buildAnswers()) }) {
-            Text("预览提交表单（dry-run）", style = TextCaption, color = InkTertiary)
+            // 调试用：dry-run 打印表单（规格要求"先 dry-run 打印 form"）
+            TextButton(onClick = { onDryRun(buildAnswers()) }) {
+                Text("预览提交表单（dry-run）", style = TextCaption, color = InkTertiary)
+            }
         }
     }
 
@@ -244,16 +277,28 @@ fun ChaoxingWorkScreen(
                 TextButton(onClick = {
                     showSubmitConfirm = false
                     ui = ui.copy(busy = true, error = null)
-                    onSubmit(buildAnswers()) { ok, msg ->
+                    onSubmit(buildAnswers()) { outcome, workResult ->
                         ui = ui.copy(busy = false)
-                        if (ok) ui = ui.copy(result = "交卷成功 · $msg")
-                        else ui = ui.copy(error = "交卷失败：$msg")
+                        if (outcome.ok) {
+                            ui = ui.copy(graded = workResult)
+                        } else {
+                            ui = ui.copy(error = "交卷失败：" + outcome.message.ifBlank { "服务端未返回 success" })
+                        }
                     }
                 }) { Text("交卷") }
             },
             dismissButton = {
                 TextButton(onClick = { showSubmitConfirm = false }) { Text("再检查一下") }
             },
+        )
+    }
+
+    // ---------- 错题列表（第四步）----------
+    ui.graded?.takeIf { ui.showWrongDialog }?.let { graded ->
+        WorkWrongListDialog(
+            session = session,
+            result = graded,
+            onDismiss = { ui = ui.copy(showWrongDialog = false) },
         )
     }
 

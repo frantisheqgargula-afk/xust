@@ -68,13 +68,15 @@ class ChaoxingWorkApi(private val api: ChaoxingApi = ChaoxingApi()) {
     }
 
     /**
-     * 交卷。返回是否 status:true。
+     * 交卷。返回结构化结果（是否成功、服务端消息、可用的结果页地址、即时分数）。
+     *
+     * 原规格只返回 Boolean，导致 UI 拿不到分数、刷分闭环不成立；这里升级为 [WorkSubmitOutcome]。
      */
     suspend fun submit(
         cookies: Map<String, String>,
         session: WorkSession,
         answers: Map<String, String>,
-    ): Boolean = withContext(Dispatchers.IO) {
+    ): WorkSubmitOutcome = withContext(Dispatchers.IO) {
         if (cookies.isEmpty()) throw ChaoxingSessionExpiredException("尚未登录学习通")
         val client = api.workClient(cookies)
         val form = buildSubmitForm(session, answers)
@@ -92,8 +94,52 @@ class ChaoxingWorkApi(private val api: ChaoxingApi = ChaoxingApi()) {
             .build()
         client.newCall(req).execute().use { resp ->
             val text = resp.body?.string().orEmpty()
-            text.contains("\"status\":true") || text.contains("\"status\": true")
+            ChaoxingWorkResultParser.parseSubmitResponse(text)
         }
+    }
+
+    /**
+     * 交卷后抓得分页并解析。
+     *
+     * 优先级：交卷响应里给的结果页地址 → 回退到重新 GET 原 detailUrl（多数作业交卷后该地址即结果页）。
+     * 两者都拿不到分数时返回 hasScore=false 的空结果，由 UI 降级显示"已交卷"。
+     */
+    suspend fun fetchResult(
+        cookies: Map<String, String>,
+        session: WorkSession,
+        submitOutcome: WorkSubmitOutcome? = null,
+    ): WorkResult = withContext(Dispatchers.IO) {
+        if (cookies.isEmpty()) throw ChaoxingSessionExpiredException("尚未登录学习通")
+        // 交卷响应已直接带分数：先用它做兜底，但仍尝试抓结果页拿逐题对错
+        val inlineScore = submitOutcome?.score?.takeIf { it.isNotBlank() }.orEmpty()
+        val client = api.workClient(cookies)
+        val candidates = buildList {
+            submitOutcome?.resultUrl?.takeIf { it.startsWith("http") }?.let { add(it) }
+            add(session.taskUrl)
+        }
+        for (url in candidates) {
+            val req = Request.Builder()
+                .url(url)
+                .header("User-Agent", ChaoxingApi.UA)
+                .header("Accept-Language", "zh-CN,zh;q=0.9")
+                .header("Referer", session.taskUrl)
+                .get()
+                .build()
+            val parsed = client.newCall(req).execute().use { resp ->
+                val finalUrl = resp.request.url.toString()
+                val html = resp.body?.string().orEmpty()
+                if (ChaoxingParser.isLoginPage(finalUrl, html)) throw ChaoxingSessionExpiredException()
+                ChaoxingWorkResultParser.parseResultPage(html)
+            }
+            if (parsed.hasScore || parsed.gradedCount > 0) {
+                return@withContext parsed.copy(
+                    totalScore = parsed.totalScore.ifBlank { inlineScore },
+                    fullScore = parsed.fullScore.ifBlank { session.fullScore },
+                )
+            }
+        }
+        // 全部候选都没解析到：用响应里的即时分数兜底，否则返回空结果由 UI 降级
+        WorkResult(totalScore = inlineScore, fullScore = session.fullScore)
     }
 
     /**
