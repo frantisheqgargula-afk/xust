@@ -75,25 +75,69 @@ object ChaoxingWorkParser {
             "name=\"answertype" + Regex.escape(qid) + "\"[^>]*value=\"([^\"]*)\""
         ).find(block)?.groupValues?.get(1).orEmpty()
 
-        // 题干区：stem_answer 开标签的 '>' 之后、第一个选项块(含其 <div 起始)之前
-        val stemIdx = block.indexOf("class=\"stem_answer\"")
-        val stemArea = if (stemIdx >= 0) {
-            val close = block.indexOf('>', stemIdx)
-            val from = if (close >= 0) block.substring(close + 1) else ""
-            val cut = from.indexOf("answerBg")
-            val end = if (cut >= 0) from.lastIndexOf('<', cut) else -1
-            if (end >= 0) from.substring(0, end) else from
-        } else ""
-        val stemImages = IMG.findAll(stemArea).map { it.groupValues[1] }.toList()
-        val stemText = cleanText(stemArea)
+        // 题干区提取：不依赖单一 class 名。
+        // 真机事故复盘：初版硬编码 "class=\"stem_answer\""，真实学习通页面用的是别的容器，
+        // 结果 stemIdx=-1 → 题干文字与图片全空 → 模型只看到选项文字 → 只能瞎编
+        // （表现为所有题"作答 ABD / false"，界面题干列显示"—"）。
+        // 现在多候选回退，并把选项区作为切割边界。
+        val optionsStart = firstOptionsIndex(block)
+        val stemHead = if (optionsStart >= 0) block.substring(0, optionsStart) else block
 
-        val options = block.split("clearfix answerBg").drop(1).mapNotNull { chunk ->
-            val span = OPT_SPAN.find(chunk) ?: return@mapNotNull null
-            val data = span.groupValues[1]
-            val display = span.groupValues[2].trim()
-            val text = OPT_TEXT.find(chunk)?.groupValues?.get(1)?.let { cleanText(it) } ?: ""
-            val img = IMG.find(chunk)?.groupValues?.get(1).orEmpty()
-            WorkOption(display = display, data = data, text = text, imageUrl = img)
+        // 候选容器，按优先级尝试；命中哪一个就从它后面开始算题干
+        val stemContainers = listOf(
+            "class=\"stem_answer\"",
+            "class=\"stemAnswer\"",
+            "class=\"questionStem\"",
+            "class=\"stem\"",
+            "class=\"Zy_questionStem\"",
+            "class=\"mark_content\"",
+        )
+        var candidateArea = ""
+        for (marker in stemContainers) {
+            val i = stemHead.indexOf(marker)
+            if (i >= 0) {
+                val close = stemHead.indexOf('>', i)
+                if (close >= 0) {
+                    candidateArea = stemHead.substring(close + 1)
+                    break
+                }
+            }
+        }
+        // 容器全都没命中：直接拿题头（去掉 <h3> 题号/题型那一行）当题干区
+        if (candidateArea.isBlank()) {
+            candidateArea = stripQuestionHeading(stemHead)
+        }
+
+        val stemImages = IMG.findAll(candidateArea).map { it.groupValues[1] }.toList()
+        val stemText = cleanText(candidateArea)
+
+        // 选项：按已知分隔符切；都切不出来时退化为"块内所有 option span"
+        val chunks = when {
+            block.contains("clearfix answerBg") -> block.split("clearfix answerBg").drop(1)
+            block.contains("answerBg") -> block.split("answerBg").drop(1)
+            else -> emptyList()
+        }
+        val rawOptions = if (chunks.isNotEmpty()) {
+            chunks.mapNotNull { chunk ->
+                val span = OPT_SPAN.find(chunk) ?: return@mapNotNull null
+                WorkOption(
+                    display = span.groupValues[2].trim(),
+                    data = span.groupValues[1],
+                    text = OPT_TEXT.find(chunk)?.groupValues?.get(1)?.let { cleanText(it) } ?: "",
+                    imageUrl = IMG.find(chunk)?.groupValues?.get(1).orEmpty(),
+                )
+            }
+        } else {
+            // 退化：在整块里按每个 option span 往后截一段
+            OPT_SPAN.findAll(block).map { m ->
+                val tail = block.substring(m.range.last + 1)
+                WorkOption(
+                    display = m.groupValues[2].trim(),
+                    data = m.groupValues[1],
+                    text = OPT_TEXT.find(tail)?.groupValues?.get(1)?.let { cleanText(it) } ?: "",
+                    imageUrl = IMG.find(tail)?.groupValues?.get(1).orEmpty(),
+                )
+            }.toList()
         }
 
         return WorkQuestion(
@@ -102,9 +146,30 @@ object ChaoxingWorkParser {
             typeCode = typeCode,
             stemImages = stemImages,
             stemText = stemText,
-            options = options,
+            options = rawOptions,
             answerTypeRaw = answerTypeRaw,
         )
+    }
+
+    /** 第一个选项块在题块中的起始下标（用于把"题头"和"选项区"切开） */
+    private fun firstOptionsIndex(block: String): Int {
+        val markers = listOf("clearfix answerBg", "answerBg", "class=\"answer_p\"")
+        var best = -1
+        for (m in markers) {
+            val i = block.indexOf(m)
+            if (i >= 0 && (best < 0 || i < best)) best = i
+        }
+        if (best < 0) return -1
+        // 回退到该分隔符所属标签的 '<'，避免把标签名切一半
+        val lt = block.lastIndexOf('<', best)
+        return if (lt >= 0) lt else best
+    }
+
+    /** 去掉题头里的 <h3>题号+题型</h3> 与隐藏 input，剩下当题干 */
+    private fun stripQuestionHeading(head: String): String {
+        val noInputs = HIDDEN_INPUT.replace(head, " ")
+        // 去掉第一个 <h3>...</h3>（题号 + 题型标签）
+        return Regex("<h3[\\s\\S]*?</h3>", RegexOption.IGNORE_CASE).replace(noInputs, " ")
     }
 
     private fun cleanText(raw: String): String {

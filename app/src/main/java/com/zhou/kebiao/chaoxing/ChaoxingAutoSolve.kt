@@ -248,6 +248,7 @@ class ChaoxingAutoSolve(
         val msg = e.message.orEmpty()
         return when {
             // 业务错误原文优先透传，别再套一层模糊描述
+            msg.startsWith("题干为空") -> msg
             msg.startsWith("服务端返回错误") -> msg
             msg.startsWith("响应缺少 choices") -> msg
             msg.startsWith("响应不是合法 JSON") -> msg

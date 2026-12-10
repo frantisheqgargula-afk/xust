@@ -80,6 +80,12 @@ class ChaoxingAiAnswerer(
     private fun isRetriable(e: Throwable): Boolean = e !is FatalApiError
 
     private fun callOnce(prompt: String, parts: List<JsonObject>, q: WorkQuestion): AiAnswer {
+        // 没有题面就不该问模型：它只看到选项文字，只能瞎编。
+        // 真机表现是"每题都返回 ABD / false 且置信度 100%"，看起来像模型很自信，
+        // 实际是它根本没看到题。这里必须拦在发请求之前。
+        if (q.stemText.isBlank() && q.stemImages.isEmpty()) {
+            throw NoQuestionContent("题干为空：未解析到题目文字或图片，无法作答（请检查解析器对该页面结构）")
+        }
         // 图没送到就不该发请求：模型看不到题面只会瞎选，还会被当成"答错"
         if (q.stemImages.isNotEmpty() && parts.none { it["type"]?.jsonPrimitive?.contentOrNull == "image_url" }) {
             throw NoImageDelivered("题干图片全部取图失败（共 ${q.stemImages.size} 张）")
@@ -202,6 +208,9 @@ class ChaoxingAiAnswerer(
             Log.w(TAG, "qid=${q.qid} 输出被截断(finish_reason=length)，可提高 max_tokens")
         }
     }
+
+    /** 题干为空：解析器没拿到题面，问模型无意义 */
+    private class NoQuestionContent(message: String) : IllegalStateException(message)
 
     /** 题干图取图失败：显式异常，避免"请求发出去了但没带图"被误判成模型答错 */
     private class NoImageDelivered(message: String) : IllegalStateException(message)

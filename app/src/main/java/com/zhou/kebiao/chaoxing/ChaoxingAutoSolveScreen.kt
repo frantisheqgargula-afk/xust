@@ -322,9 +322,15 @@ private fun SolveRow(s: ChaoxingAutoSolve.QuestionSolve, session: WorkSession) {
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 val stem = q?.stemText?.takeIf { it.isNotBlank() }
+                val hasImg = q?.stemImages?.isNotEmpty() == true
                 Text(
-                    stem ?: if (q?.stemImages?.isNotEmpty() == true) "（图片题干）" else "—",
-                    style = TextBodySmall, color = InkSecondary,
+                    when {
+                        stem != null -> stem
+                        hasImg -> "（图片题干）"
+                        else -> "⚠ 未解析到题干（解析器不匹配当前页面结构）"
+                    },
+                    style = TextBodySmall,
+                    color = if (stem == null && !hasImg) Coral else InkSecondary,
                     maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
                 if (s.answered) {
