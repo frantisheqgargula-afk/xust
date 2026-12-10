@@ -92,20 +92,45 @@ object ChaoxingWorkParser {
             normalizeImageUrl(m.groupValues[1])
         }.filter { it.isNotBlank() }.distinct().toList()
 
+    /**
+     * 规范化图片地址。
+     *
+     * ## 事故修复（v2）：强制 https
+     * 学习通部分页面的图片是裸 `http://p.ananas.chaoxing.com/...`。
+     * 本项目 `network_security_config.xml` 的 base-config 是
+     * `cleartextTrafficPermitted="false"`，只对 xust.edu.cn 与教务 IP 放行，
+     * 所以 chaoxing.com 的明文图片请求会被 **Android 系统层直接拦掉**，
+     * 异常根本到不了 OkHttp，表现只能是"取图失败"这种没有错误码的空话。
+     *
+     * 实测（用户提供）：同一批图片把 http 改成 https 后 5/5 全部 200。
+     * 因此这里统一升级为 https，从根上绕开 cleartext 拦截，不改任何系统配置。
+     */
     private fun normalizeImageUrl(raw: String): String {
-        val s = raw.trim()
+        val s = htmlUnescapeAttr(raw.trim())
         if (s.isBlank()) return ""
-        // 明确排除内联 data（体积过大且不是网络图片）
+        // 内联 base64 不是网络图片
         if (s.startsWith("data:")) return ""
-        return when {
-            s.startsWith("http://") || s.startsWith("https://") -> s
+        val upgraded = when {
+            // 已经是 https：原样
+            s.startsWith("https://") -> s
+            // 裸 http：强制升级，避开 cleartext 拦截
+            s.startsWith("http://") -> "https://" + s.substring(7)
             // 协议相对：//host/path
-            s.startsWith("//") -> "https:$s"
+            s.startsWith("//") -> "https:" + s
             // 站内相对：/star3/origin/... → 补超星图片域名
             s.startsWith("/") -> IMG_BASE + s
             else -> ""
         }
+        // 注意：/star3/ 会被服务端重写成 /star4/，不要自己拼 CDN 路径，
+        // 这里只补主机名，路径保持 HTML 里的原样。
+        return upgraded
     }
+
+    /** HTML 属性里的 &amp; 等实体需要还原，否则 URL 带 &amp; 会 404 */
+    private fun htmlUnescapeAttr(s: String): String =
+        s.replace("&amp;", "&")
+            .replace("&#38;", "&")
+            .replace("&quot;", "\"")
     private val HIDDEN_INPUT = Regex("<input[^>]*type=\"hidden\"[^>]*>")
     private val ATTR_NAME = Regex("name=\"([^\"]*)\"")
     private val ATTR_VALUE = Regex("value=\"([^\"]*)\"")

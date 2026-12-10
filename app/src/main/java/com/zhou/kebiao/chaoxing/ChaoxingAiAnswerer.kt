@@ -88,9 +88,9 @@ class ChaoxingAiAnswerer(
         }
         // 图没送到就不该发请求：模型看不到题面只会瞎选，还会被当成"答错"
         if (q.stemImages.isNotEmpty() && parts.none { it["type"]?.jsonPrimitive?.contentOrNull == "image_url" }) {
-            val firstUrl = q.stemImages.first()
+            val detail = lastImageFailures.firstOrNull()?.describe() ?: q.stemImages.first().take(100)
             throw NoImageDelivered(
-                "题干图取图失败（共 ${q.stemImages.size} 张）\n首个地址：${firstUrl.take(120)}"
+                "题干图全部取不到（共 ${q.stemImages.size} 张）\n$detail"
             )
         }
 
@@ -314,37 +314,50 @@ class ChaoxingAiAnswerer(
         return sb.toString()
     }
 
-    /** 一次请求带全部图片：题干图 + 各选项图（按 data 排序后的顺序） */
+    /**
+     * 一次请求带全部图片：题干图 + 各选项图（按 data 排序后的顺序）。
+     * 失败时把结构化原因带回去，便于区分 UA 403 / 明文拦截 / 404。
+     */
     private suspend fun buildContentParts(q: WorkQuestion): List<JsonObject> {
         val parts = mutableListOf<JsonObject>()
         parts.add(contentText(buildPrompt(q)))
         var okImages = 0
-        var failImages = 0
-        q.stemImages.forEach { url ->
-            val part = imagePart(url, q)
-            if (part != null) { parts.add(part); okImages++ } else failImages++
-        }
-        q.sortedOptionsByData().forEach { o ->
-            if (o.imageUrl.isNotBlank()) {
-                val part = imagePart(o.imageUrl, q)
-                if (part != null) { parts.add(part); okImages++ } else failImages++
+        val failures = mutableListOf<ImageFetch.FailedImg>()
+
+        suspend fun addImage(url: String) {
+            when (val r = ImageFetch.fetch(url, cookies)) {
+                is ImageFetch.Result.Ok -> {
+                    parts.add(
+                        buildJsonObject {
+                            put("type", JsonPrimitive("image_url"))
+                            put("image_url", buildJsonObject {
+                                put("url", JsonPrimitive("data:image/jpeg;base64,${r.base64}"))
+                            })
+                        },
+                    )
+                    okImages++
+                }
+                is ImageFetch.Result.Fail -> failures += r.failed
             }
         }
-        if (failImages > 0) {
-            Log.w(TAG, "qid=${q.qid} 图片：成功 $okImages 张，失败 $failImages 张")
+
+        q.stemImages.forEach { addImage(it) }
+        q.sortedOptionsByData().forEach { o ->
+            if (o.imageUrl.isNotBlank()) addImage(o.imageUrl)
         }
+
+        if (failures.isNotEmpty()) {
+            Log.w(TAG, "qid=${q.qid} 图片：成功 $okImages 张，失败 ${failures.size} 张")
+            failures.forEach { Log.w(TAG, "  ↳ ${it.describe()}") }
+        }
+        // 把失败摘要暂存到题目上，供 callOnce 生成可读错误
+        lastImageFailures = failures
         return parts
     }
 
-    private suspend fun imagePart(url: String, q: WorkQuestion): JsonObject? {
-        val b64 = ImageFetch.toBase64(url, cookies) ?: return null
-        return buildJsonObject {
-            put("type", JsonPrimitive("image_url"))
-            put("image_url", buildJsonObject {
-                put("url", JsonPrimitive("data:image/jpeg;base64,$b64"))
-            })
-        }
-    }
+    /** 最近一次 buildContentParts 的失败明细（单线程求解，逐题串行使用安全） */
+    @Volatile
+    private var lastImageFailures: List<ImageFetch.FailedImg> = emptyList()
 
     private fun contentText(text: String): JsonObject = buildJsonObject {
         put("type", JsonPrimitive("text"))

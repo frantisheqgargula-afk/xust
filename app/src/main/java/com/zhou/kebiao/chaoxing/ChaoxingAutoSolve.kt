@@ -248,6 +248,7 @@ class ChaoxingAutoSolve(
         val msg = e.message.orEmpty()
         return when {
             // 业务错误原文优先透传，别再套一层模糊描述
+            msg.startsWith("题干图全部取不到") -> msg
             msg.startsWith("题干图取图失败") -> msg
             msg.startsWith("题干为空") -> msg
             msg.startsWith("服务端返回错误") -> msg
