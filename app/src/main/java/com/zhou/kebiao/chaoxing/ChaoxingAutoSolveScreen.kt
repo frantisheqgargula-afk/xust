@@ -1,4 +1,4 @@
-﻿package com.zhou.kebiao.chaoxing
+package com.zhou.kebiao.chaoxing
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -117,6 +117,13 @@ fun ChaoxingAutoSolveScreen(
                     Spacer(Modifier.width(10.dp))
                     Text("失败 ${ui.unansweredCount}", style = TextCaption, color = Coral)
                 }
+                Spacer(Modifier.weight(1f))
+                // 版本号直接显示在界面上：避免"装了新包但看起来没变化"的排查黑洞
+                Text(
+                    "v${com.zhou.kebiao.BuildConfig.VERSION_NAME}",
+                    style = TextCaption.copy(fontSize = 10.sp),
+                    color = InkTertiary,
+                )
             }
             Spacer(Modifier.height(10.dp))
             LinearProgressIndicator(

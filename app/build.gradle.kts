@@ -27,8 +27,8 @@ android {
         applicationId = "com.xust.helper"
         minSdk = 26
         targetSdk = 36
-        versionCode = 15
-        versionName = "2.2.4-ai-preview"
+        versionCode = 22
+        versionName = "2.2.4-ai-r8"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -65,6 +65,8 @@ android {
     }
     buildFeatures {
         compose = true
+        // 界面需要显示版本号，用于确认"装的到底是不是新包"
+        buildConfig = true
     }
 }
 
