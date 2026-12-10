@@ -127,6 +127,12 @@ fun ChaoxingScreen(state: AppState) {
     var viewingNotice by remember { mutableStateOf<ChaoxingNotice?>(null) }
     var expandedCourseKey by remember { mutableStateOf<String?>(null) }
 
+    // ---- 作业答题（第三步接入）：打开题页 → ChaoxingWorkScreen；其余作业仍跳转学习通 ----
+    val workApi = remember { ChaoxingWorkApi(api) }
+    var workSession by remember { mutableStateOf<WorkSession?>(null) }
+    var workBusyMsg by remember { mutableStateOf<String?>(null) }
+    var workError by remember { mutableStateOf<String?>(null) }
+
     val notificationPermission = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
@@ -396,9 +402,93 @@ fun ChaoxingScreen(state: AppState) {
             now = now,
             onOpenChaoxing = {
                 viewingHomework = null
-                openChaoxingAppOrUrl(context, hw.detailUrl.takeIf { it.startsWith("http") })
+                val url = hw.detailUrl
+                if (url.startsWith("http") && hw.isPending) {
+                    // 作业/章节测验走应用内答题页
+                    workBusyMsg = "正在打开作业…"
+                    workError = null
+                    scope.launch {
+                        runCatching { workApi.openWork(saved.cookies, url) }
+                            .onSuccess { s ->
+                                workBusyMsg = null
+                                if (s.questions.isEmpty()) {
+                                    workError = "未解析到题目，已改为跳转学习通"
+                                    openChaoxingAppOrUrl(context, url)
+                                } else {
+                                    workSession = s
+                                }
+                            }
+                            .onFailure { e ->
+                                workBusyMsg = null
+                                workError = when (e) {
+                                    is ChaoxingSessionExpiredException -> "学习通登录已过期，请重新登录后再试"
+                                    else -> "打开作业失败：${e.message ?: "请稍后重试"}"
+                                }
+                                openChaoxingAppOrUrl(context, url)
+                            }
+                    }
+                } else {
+                    openChaoxingAppOrUrl(context, url.takeIf { it.startsWith("http") })
+                }
             },
             onDismiss = { viewingHomework = null },
+        )
+    }
+
+    // ---- 作业答题页（覆盖式渲染）----
+    workSession?.let { s ->
+        ChaoxingWorkScreen(
+            session = s,
+            cookies = saved.cookies,
+            onClose = { workSession = null },
+            onSubmit = { answers, onResult ->
+                scope.launch {
+                    runCatching { workApi.submit(saved.cookies, s, answers) }
+                        .onSuccess { ok ->
+                            onResult(ok, if (ok) "已提交 ${answers.size}/${s.questions.size} 题" else "服务端未返回 success")
+                        }
+                        .onFailure { e ->
+                            onResult(false, e.message ?: "网络异常")
+                        }
+                }
+            },
+            onDryRun = { answers ->
+                // 规格要求：先 dry-run 打印 form 再真发
+                val form = workApi.buildSubmitForm(s, answers)
+                val preview = form.entries.joinToString("\n") { "${it.key} = ${it.value}" }
+                android.util.Log.d("ChaoxingWork", "dry-run submit form:\n$preview")
+                workError = "dry-run：共 ${form.size} 个字段，已打印到 Logcat（tag ChaoxingWork）"
+            },
+        )
+    }
+
+    workBusyMsg?.let { msg ->
+        AlertDialog(
+            onDismissRequest = {},
+            shape = RoundedCornerShape(RadiusPanel),
+            title = null,
+            text = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = SemanticBlue)
+                    Spacer(Modifier.width(12.dp))
+                    Text(msg, style = TextBody, color = InkPrimary)
+                }
+            },
+            confirmButton = {},
+        )
+    }
+
+    workError?.let { msg ->
+        AlertDialog(
+            onDismissRequest = { workError = null },
+            shape = RoundedCornerShape(RadiusPanel),
+            title = { Text("提示", style = TextTitle) },
+            text = { Text(msg, style = TextBodySmall, color = InkSecondary) },
+            confirmButton = {
+                TextButton(onClick = { workError = null }) {
+                    Text("知道了", style = TextItem, color = SemanticBlue)
+                }
+            },
         )
     }
 

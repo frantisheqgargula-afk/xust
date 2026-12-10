@@ -47,3 +47,26 @@ data class WorkSession(
     fun answerTypeFor(q: WorkQuestion): String =
         q.answerTypeRaw.ifBlank { q.typeCode.toString() }
 }
+
+/**
+ * 把 UI 的 `qid -> Set<data 值>` 作答态编译成提交值（纯函数，可单测）。
+ *
+ * 三条提交规则（错一条就整题判错）：
+ * 1. 用 [WorkOption.data] 而非用户看到的 display 字母（randomOptions 时两者乱序）。
+ * 2. 判断题 data 是 "true"/"false"，直接提交原值。
+ * 3. 多选按 data 升序拼接，如 "ACD"。
+ *
+ * 未作答的题不返回键，由提交层补空字符串。
+ */
+fun compileWorkAnswers(
+    questions: List<WorkQuestion>,
+    picks: Map<String, Set<String>>,
+): Map<String, String> = questions.mapNotNull { q ->
+    val sel = picks[q.qid].orEmpty().filter { it.isNotBlank() }
+    if (sel.isEmpty()) return@mapNotNull null
+    q.qid to when (q.typeCode) {
+        1 -> sel.sorted().joinToString("")
+        // 单选/判断本应唯一；若误存多值，按排序取首个以保证确定性（不依赖 Set 遍历顺序）
+        else -> sel.sorted().first()
+    }
+}.toMap()
