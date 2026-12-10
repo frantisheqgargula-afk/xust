@@ -1,12 +1,12 @@
 {
-  "versionCode": 14,
-  "versionName": "2.2.3",
-  "tagName": "v2.2.3",
-  "apkName": "xust-helper-v2.2.3-release.apk",
-  "apkUrl": "https://github.com/frantisheqgargula-afk/xust/releases/download/v2.2.3/xust-helper-v2.2.3-release.apk",
-  "apkSizeBytes": 18448892,
-  "sha256": "d045a318e3c9d5301c2a5d833d6f0e8e61e45a26bdc96ba1f15b219afada3abc",
-  "htmlUrl": "https://github.com/frantisheqgargula-afk/xust/releases/tag/v2.2.3",
-  "publishedAt": "2026-12-07T13:23:00+08:00",
-  "changelog": "- 精简设置页「提醒与实况」界面：收起受部分厂商白名单限制的实况授权与测试按钮，界面更清爽\n- 底层完整保留 Android 16/17 原生实况更新（POST_PROMOTED_NOTIFICATIONS + ProgressStyle）及系统级 setTimeoutAfter 归零防负数倒计时保护"
+  "versionCode": 25,
+  "versionName": "2.2.4-ai-r11",
+  "tagName": "v2.2.4-ai-r11",
+  "apkName": "xust-helper-v2.2.4-ai-r11-release.apk",
+  "apkUrl": "https://github.com/frantisheqgargula-afk/xust/releases/download/v2.2.4-ai-r11/xust-helper-v2.2.4-ai-r11-release.apk",
+  "apkSizeBytes": 19333828,
+  "sha256": "5D1762D2CA2B179CA2884B2FB0B9EB0685468868193AD3CD5072587F00E5DAE4",
+  "htmlUrl": "https://github.com/frantisheqgargula-afk/xust/releases/tag/v2.2.4-ai-r11",
+  "publishedAt": "2026-12-10T19:00:00+08:00",
+  "changelog": "- 新增学习通作业 AI 自动答题（实验）：取题 → 多模态模型求解 → 回填 → 交卷 → 得分 → 错题重做\n- 作业页解析按真实 DOM 结构重写（questionLi / h3 题干 / answerBg / num_option 字母）\n- 答案库以「题型+题干+选项」指纹为键，避免跨题误命中\n- 取图：强制 https 绕开明文拦截、桌面浏览器 UA 规避防盗链、透明底铺白防公式变黑\n- 全自动进度页：逐题显示来源（缓存/AI）、失败原因（HTTP 状态码/异常类型）与置信度\n- 成功率低于 50% 时禁止交卷，避免把链路故障当成答错提交\n- 设置内可配置中转/官方多模态模型（Endpoint / Model / Key，Key 经 Keystore 加密仅存本机）\n- 修复答题页顶栏被状态栏遮挡、按返回键直接退出 App 的问题"
 }
