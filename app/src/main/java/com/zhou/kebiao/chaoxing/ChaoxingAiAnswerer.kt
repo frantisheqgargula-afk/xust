@@ -88,7 +88,10 @@ class ChaoxingAiAnswerer(
         }
         // 图没送到就不该发请求：模型看不到题面只会瞎选，还会被当成"答错"
         if (q.stemImages.isNotEmpty() && parts.none { it["type"]?.jsonPrimitive?.contentOrNull == "image_url" }) {
-            throw NoImageDelivered("题干图片全部取图失败（共 ${q.stemImages.size} 张）")
+            val firstUrl = q.stemImages.first()
+            throw NoImageDelivered(
+                "题干图取图失败（共 ${q.stemImages.size} 张）\n首个地址：${firstUrl.take(120)}"
+            )
         }
 
         val bodyJson = buildJsonObject {
@@ -212,7 +215,7 @@ class ChaoxingAiAnswerer(
     /** 题干为空：解析器没拿到题面，问模型无意义 */
     private class NoQuestionContent(message: String) : IllegalStateException(message)
 
-    /** 题干图取图失败：显式异常，避免"请求发出去了但没带图"被误判成模型答错 */
+    /** 题干图片全部取图失败：把首个 URL 带进错误，便于一眼看出地址是否合法 */
     private class NoImageDelivered(message: String) : IllegalStateException(message)
 
     /** 模型回复里出现"看不到图片"类表述 */

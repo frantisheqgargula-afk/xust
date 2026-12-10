@@ -72,10 +72,40 @@ object ChaoxingWorkParser {
     /** 选项正文：去掉字母后的剩余文本 */
     private val OPT_TEXT_CLASS = Regex("class=\"[^\"]*answer_p[^\"]*\"[^>]*>([\\s\\S]*?)</div>")
 
-    private val IMG = Regex(
-        "<img[^>]+src=\"(https?://[^\"]+?)\"",
+    /**
+     * 图片 src 提取：必须容忍超星页面的三种真实写法。
+     *  - 绝对地址：https://p.ananas.chaoxing.com/...
+     *  - 协议相对：//p.ananas.chaoxing.com/...      ← 旧正则会漏
+     *  - 站内相对：/star3/origin/...                ← 旧正则会漏
+     *  - 单引号属性：src='...'
+     */
+    private val IMG_SRC = Regex(
+        "<img[^>]*\\bsrc\\s*=\\s*[\"']([^\"']+)[\"']",
         RegexOption.IGNORE_CASE,
     )
+    /** 超星图片常见域名，用于把相对地址补全 */
+    private val IMG_BASE = "https://p.ananas.chaoxing.com"
+
+    /** 提取并规范化图片地址 */
+    private fun extractImageUrls(html: String): List<String> =
+        IMG_SRC.findAll(html).mapNotNull { m ->
+            normalizeImageUrl(m.groupValues[1])
+        }.filter { it.isNotBlank() }.distinct().toList()
+
+    private fun normalizeImageUrl(raw: String): String {
+        val s = raw.trim()
+        if (s.isBlank()) return ""
+        // 明确排除内联 data（体积过大且不是网络图片）
+        if (s.startsWith("data:")) return ""
+        return when {
+            s.startsWith("http://") || s.startsWith("https://") -> s
+            // 协议相对：//host/path
+            s.startsWith("//") -> "https:$s"
+            // 站内相对：/star3/origin/... → 补超星图片域名
+            s.startsWith("/") -> IMG_BASE + s
+            else -> ""
+        }
+    }
     private val HIDDEN_INPUT = Regex("<input[^>]*type=\"hidden\"[^>]*>")
     private val ATTR_NAME = Regex("name=\"([^\"]*)\"")
     private val ATTR_VALUE = Regex("value=\"([^\"]*)\"")
@@ -132,7 +162,7 @@ object ChaoxingWorkParser {
         }
         val afterH3Text = cleanStem(afterH3)
 
-        val stemImages = IMG.findAll(h3Raw + afterH3).map { it.groupValues[1] }.toList()
+        val stemImages = extractImageUrls(h3Raw + afterH3)
         // 题干文本：h3 的文字为主；h3 为空时用其后内容；两者都空则空
         val stemText = when {
             h3Text.isNotBlank() && afterH3Text.isNotBlank() && !afterH3Text.contains(h3Text) ->
@@ -226,7 +256,7 @@ object ChaoxingWorkParser {
                 val noLetter = OPT_LETTER_TEXT.replace(chunk, " ")
                 cleanInline(noLetter)
             }
-        val img = IMG.find(chunk)?.groupValues?.get(1).orEmpty()
+        val img = extractImageUrls(chunk).firstOrNull().orEmpty()
         return WorkOption(display = display, data = display, text = bodyText, imageUrl = img)
     }
 

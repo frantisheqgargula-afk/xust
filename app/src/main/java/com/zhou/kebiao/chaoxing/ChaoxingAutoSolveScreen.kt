@@ -385,7 +385,7 @@ private fun SolveRow(s: ChaoxingAutoSolve.QuestionSolve, session: WorkSession) {
         // 失败原因必须可见——初版这里只会写「兜底」，用户无从判断
         if (!s.answered && s.error.isNotBlank()) {
             Spacer(Modifier.height(4.dp))
-            Text(s.error, style = TextCaption, color = Coral, maxLines = 3)
+            Text(s.error, style = TextCaption, color = Coral, maxLines = 4)
         }
     }
 }
