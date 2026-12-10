@@ -238,19 +238,32 @@ class ChaoxingAutoSolve(
     }
 
     /**
-     * 把异常翻译成人能看懂的原因。这是"失败要可见"的落点：
-     * 初版把这里全部吞成空答案，用户只能看到"兜底"，无从判断是 Key 错还是模型不支持图片。
+     * 把异常翻译成人能看懂的原因。这是"失败要可见"的落点。
+     *
+     * 中转服务（one-api / new-api / 各类代理）最常见的失败形态是
+     * **HTTP 200 + 业务错误体**，初版把它当成"空答案"吞掉，界面上只能看到
+     * "模型未给出有效答案"，完全无法定位。现在这些服务商原文会被原样带到界面上。
      */
     private fun describeFailure(e: Throwable): String {
         val msg = e.message.orEmpty()
         return when {
-            msg.contains("401") -> "API Key 无效或被拒绝（401）"
+            // 业务错误原文优先透传，别再套一层模糊描述
+            msg.startsWith("服务端返回错误") -> msg
+            msg.startsWith("响应缺少 choices") -> msg
+            msg.startsWith("响应不是合法 JSON") -> msg
+            msg.startsWith("模型返回无法解析为答案") -> msg
+            msg.startsWith("模型表示无法读取图片") -> msg
+            msg.startsWith("题干图片全部取图失败") -> msg
+            msg.contains("content_filter") -> msg
+            msg.contains("401") -> "API Key 无效或被中转拒绝（401）"
             msg.contains("403") -> "无权访问该模型（403）"
             msg.contains("404") -> "Endpoint 路径或模型名不存在（404）"
             msg.contains("400") -> "请求被拒绝（400）：可能是该模型不支持图片输入，或图片过大"
-            msg.contains("429") -> "请求过于频繁被限流（429），可降低并发后重试"
+            msg.contains("422") -> "图片 part 格式不被接受（422）"
+            msg.contains("413") -> "请求体过大（413），可换更小的图片尺寸"
+            msg.contains("429") -> "请求过于频繁被限流（429），把并发降到 1-2 再试"
             msg.contains("HTTP 5") -> "服务商异常（$msg），稍后重试"
-            msg.contains("timeout", ignoreCase = true) -> "请求超时，检查网络"
+            msg.contains("timeout", ignoreCase = true) -> "请求超时，检查网络或中转可用性"
             msg.contains("未配置") || msg.contains("isUsable") -> "AI 未配置"
             else -> msg.ifBlank { "未知错误：${e::class.simpleName}" }
         }

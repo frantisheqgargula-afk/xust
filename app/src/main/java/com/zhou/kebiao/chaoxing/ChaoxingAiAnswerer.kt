@@ -120,7 +120,7 @@ class ChaoxingAiAnswerer(
             val code = resp.code
             val text = resp.body?.string().orEmpty()
             Log.d(TAG, "响应 qid=${q.qid} code=$code len=${text.length}")
-            Log.d(TAG, "响应体前 300 字 qid=${q.qid}: ${text.take(300)}")
+            Log.d(TAG, "响应体前 500 字 qid=${q.qid}: ${text.take(500)}")
             when {
                 code == 413 -> throw FatalApiError("HTTP 413：请求体过大，可降低图片质量")
                 code == 422 -> throw FatalApiError("HTTP 422：图片 part 格式不被接受")
@@ -128,15 +128,78 @@ class ChaoxingAiAnswerer(
                 code in 400..499 -> throw FatalApiError("HTTP $code：${text.take(200)}")
                 !resp.isSuccessful -> error("HTTP $code")
             }
+            // 关键：中转服务常以 HTTP 200 + {"error":{...}} 返回业务错误
+            // （余额不足 / 模型不存在 / 不支持多模态 / 上下文超限 / 内容拦截）
+            // 初版这里直接取 choices，取不到就当成"空答案"，导致真实原因全部丢失。
+            throwIfBusinessError(text, q)
+
             val content = extractContent(text)
             val answer = parseAnswer(content, q)
             Log.d(TAG, "解析结果 qid=${q.qid} letters='${answer.letters}' conf=${answer.confidence} " +
-                "content=${content.take(120)}")
+                "content=${content.take(200)}")
             // 模型明确说看不到图 → 当作失败，不要当成"答错"
             if (answer.letters.isBlank() && looksLikeVisionFailure(content)) {
                 throw NoImageDelivered("模型表示无法读取图片：${content.take(120)}")
             }
+            if (answer.letters.isBlank()) {
+                // 解析不出结构时，把模型原文带进错误里，便于判断是中转返回异常还是模型不听话
+                throw EmptyAnswer("模型返回无法解析为答案：${content.ifBlank { text }.take(220)}")
+            }
             return answer
+        }
+    }
+
+    /** 模型返回了内容但解析不出 pick（非 JSON、字段名不对、空 pick） */
+    private class EmptyAnswer(message: String) : IllegalStateException(message)
+
+    /**
+     * 识别「HTTP 200 但业务失败」的中转响应，并把服务商原文抛出去。
+     *
+     * 覆盖的结构：
+     *  - {"error":{"message":"...","code":"..."}}       OpenAI 风格
+     *  - {"code":401,"msg":"..."} / {"success":false}    国内中转常见
+     *  - {"choices":[{"finish_reason":"content_filter"}]} 内容被拦截
+     */
+    private fun throwIfBusinessError(text: String, q: WorkQuestion) {
+        val root = runCatching { ChaoxingJson.parseToJsonElement(text).jsonObject }.getOrNull()
+            ?: throw FatalApiError("响应不是合法 JSON：${text.take(200)}")
+
+        // 1) OpenAI 风格 error 对象
+        root["error"]?.let { errEl ->
+            val errObj = runCatching { errEl.jsonObject }.getOrNull()
+            val msg = errObj?.get("message")?.jsonPrimitive?.contentOrNull
+                ?: errEl.jsonPrimitive.contentOrNull
+                ?: ""
+            val errCode = errObj?.get("code")?.jsonPrimitive?.contentOrNull.orEmpty()
+            Log.w(TAG, "业务错误 qid=${q.qid} code=$errCode msg=$msg")
+            throw FatalApiError("服务端返回错误：${msg.ifBlank { text.take(200) }}")
+        }
+
+        // 2) 部分中转用 code/msg、success:false
+        val bizCode = root["code"]?.jsonPrimitive?.contentOrNull
+        val success = root["success"]?.jsonPrimitive?.contentOrNull
+        val bizMsg = root["msg"]?.jsonPrimitive?.contentOrNull
+            ?: root["message"]?.jsonPrimitive?.contentOrNull
+        if (success == "false" || (bizCode != null && bizCode !in listOf("0", "200", "null"))) {
+            throw FatalApiError("服务端返回错误（code=$bizCode）：${bizMsg.orEmpty().ifBlank { text.take(200) }}")
+        }
+
+        // 3) 没有 choices：说明不是标准的 chat/completions 响应
+        val choices = root["choices"]?.jsonArray
+        if (choices.isNullOrEmpty()) {
+            throw FatalApiError("响应缺少 choices 字段：${text.take(220)}")
+        }
+
+        // 4) 被内容拦截
+        val finish = choices.firstOrNull()?.jsonObject
+            ?.get("finish_reason")?.jsonPrimitive?.contentOrNull
+        if (finish == "content_filter") {
+            throw FatalApiError("模型因内容策略拒答（content_filter），请换模型或换服务商")
+        }
+
+        // 5) 多模态被静默降级：有图却没带 image 相关字段的迹象
+        if (finish == "length") {
+            Log.w(TAG, "qid=${q.qid} 输出被截断(finish_reason=length)，可提高 max_tokens")
         }
     }
 
@@ -183,17 +246,31 @@ class ChaoxingAiAnswerer(
         }
     }
 
-    /** 取 choices[0].message.content，兼容部分厂商把 content 放成数组的情况 */
+    /**
+     * 取 choices[0].message.content。
+     *
+     * 兼容两种形态：
+     *  - content 是字符串（标准 OpenAI）
+     *  - content 是数组 [{"type":"text","text":"..."}]（部分厂商/中转）
+     *
+     * 注意：对数组调用 jsonPrimitive 会抛异常，必须先判断类型，
+     * 否则会被外层 catch 吞掉、退化成原文，导致"明明有答案却解析为空"。
+     */
     private fun extractContent(raw: String): String = runCatching {
         val root = ChaoxingJson.parseToJsonElement(raw).jsonObject
-        val msg = root["choices"]?.jsonArray?.firstOrNull()?.jsonObject
-            ?.get("message")?.jsonObject
-        val content = msg?.get("content")
-        content?.jsonPrimitive?.contentOrNull
-            ?: content?.jsonArray?.joinToString("") {
-                it.jsonObject["text"]?.jsonPrimitive?.contentOrNull.orEmpty()
+        val choices = root["choices"]?.jsonArray
+        val msg = choices?.firstOrNull()?.jsonObject?.get("message")?.jsonObject
+        val content = msg?.get("content") ?: return@runCatching ""
+        when {
+            // 字符串形态
+            content is JsonPrimitive -> content.contentOrNull.orEmpty()
+            // 数组形态
+            else -> content.jsonArray.joinToString("") { el ->
+                val o = runCatching { el.jsonObject }.getOrNull()
+                val t = o?.get("text")
+                if (t is JsonPrimitive) t.contentOrNull.orEmpty() else ""
             }
-            ?: ""
+        }
     }.getOrDefault(raw)
 
     private fun buildPrompt(q: WorkQuestion): String {
