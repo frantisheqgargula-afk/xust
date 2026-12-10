@@ -1,4 +1,4 @@
-﻿package com.zhou.kebiao.chaoxing
+package com.zhou.kebiao.chaoxing
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -127,20 +127,37 @@ fun ChaoxingAutoSolveScreen(
         // ---------- 结果摘要 ----------
         ui.result?.takeIf { ui.submitted }?.let { r -> ResultSummary(r) }
 
-        // ---------- 未作答警告 ----------
-        if (ui.solvedReady && ui.unansweredCount > 0 && !ui.submitted) {
+        // ---------- 预演核对提示（求解完成、未提交）----------
+        if (ui.solvedReady && !ui.submitted) {
+            val usable = ui.answeredCount
+            val ratio = if (ui.total == 0) 0f else usable.toFloat() / ui.total
+            val blocked = ratio < ChaoxingAutoSolve.SolveResult.MIN_SUCCESS_RATIO
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .background(Coral.copy(alpha = 0.12f))
+                    .background(if (blocked) Coral.copy(alpha = 0.14f) else NextCourseFill)
                     .padding(horizontal = 16.dp, vertical = 10.dp),
             ) {
-                Text(
-                    "有 ${ui.unansweredCount} 题没解出来，交卷后这些题会算错。" +
-                        "建议先检查 API 配置（每题下方有具体原因）。",
-                    style = TextCaption,
-                    color = Coral,
-                )
+                Column {
+                    Text(
+                        if (blocked) {
+                            "求解成功率 ${(ratio * 100).toInt()}%，低于 50%，已禁止交卷"
+                        } else {
+                            "求解完成：${usable}/${ui.total} 题有答案，请核对后再交卷"
+                        },
+                        style = TextCaption.copy(fontWeight = FontWeight.SemiBold),
+                        color = if (blocked) Coral else SemanticBlue,
+                    )
+                    if (blocked) {
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            "向下滑看每题的红字原因（多为取图失败/模型不支持图片/Key 错误）。" +
+                                "修好后点「重新求解」。",
+                            style = TextCaption,
+                            color = Coral,
+                        )
+                    }
+                }
             }
         }
 
@@ -190,10 +207,16 @@ fun ChaoxingAutoSolveScreen(
                     ActionButton("返回", enabled = true, weight = 0.5f, filled = false, onClick = onClose)
                 }
                 ui.solvedReady -> {
-                    // 必须显式确认，绝不再自动提交
+                    val ratio = if (ui.total == 0) 0f else ui.answeredCount.toFloat() / ui.total
+                    val blocked = ratio < ChaoxingAutoSolve.SolveResult.MIN_SUCCESS_RATIO
+                    // 必须显式确认，绝不再自动提交；成功率不足时按钮直接禁用
                     ActionButton(
-                        if (ui.submitting) "提交中…" else "确认交卷（${ui.answeredCount}/${ui.total}）",
-                        enabled = !ui.submitting, weight = 1f, onClick = onSubmit,
+                        when {
+                            ui.submitting -> "提交中…"
+                            blocked -> "成功率过低，禁止交卷"
+                            else -> "确认交卷（${ui.answeredCount}/${ui.total}）"
+                        },
+                        enabled = !ui.submitting && !blocked, weight = 1f, onClick = onSubmit,
                     )
                     ActionButton("重新求解", enabled = !ui.submitting, weight = 0.55f, filled = false, onClick = onSolve)
                 }

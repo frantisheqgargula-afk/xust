@@ -2,34 +2,48 @@ package com.zhou.kebiao.chaoxing
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
 import android.util.Base64
+import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.ByteArrayOutputStream
+import kotlin.math.max
+import kotlin.math.min
 
 /**
- * 题目图片 → base64（喂给多模态模型）。
+ * 题目图片 → JPEG base64（喂给多模态模型）。
  *
- * 为什么要处理：学习通题干图动辄 2000px 宽，直接原始字节喂模型会
- * ① 流量大 ② token 浪费 ③ 超过部分接口的上限。
- * 长边压到 [MAX_EDGE] 再 JPEG 质量 80，数学公式图仍足够识别，体积通常降一个数量级。
+ * ## 关键修复（真机全错的直接原因之一）
  *
- * 与 [WorkImageLoader] 共用同一个 OkHttpClient（不重复建连接池）。
+ * 超星的公式图大量是 **RGBA 透明底 PNG**。JPEG 没有 alpha 通道，
+ * 直接 `compress(JPEG)` 会把透明区域写成黑色 —— 模型看到的是"黑底黑字"或整块黑，
+ * 根本读不到公式，于是只能瞎选（表现为全部落到兜底值）。
+ *
+ * 修法：转码前先用白底铺平（[flattenOnWhite]），再做 JPEG。
+ * 这是必须的，不是可选优化。
  */
 object ImageFetch {
 
     const val MAX_EDGE = 1024
     private const val JPEG_QUALITY = 80
+    private const val TAG = "ChaoxingAI"
 
-    /** 复用 UI 那边的进程级 client，避免每次调用新建连接池。 */
     private val client: OkHttpClient get() = ChaoxingImageClient
 
+    /**
+     * 抓图 → 铺白底 → 缩放 → JPEG → base64。
+     * @return base64 字符串；失败返回 null（调用方应据此记录"取图失败"）
+     */
     suspend fun toBase64(
         url: String,
         cookies: Map<String, String> = emptyMap(),
         maxEdge: Int = MAX_EDGE,
+        quality: Int = JPEG_QUALITY,
     ): String? = withContext(Dispatchers.IO) {
         if (url.isBlank()) return@withContext null
         val bytes = runCatching {
@@ -44,16 +58,55 @@ object ImageFetch {
                 }
                 .build()
             client.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) return@use null
+                if (!resp.isSuccessful) {
+                    Log.w(TAG, "取图失败 HTTP ${resp.code} url=${url.take(120)}")
+                    return@use null
+                }
                 resp.body?.bytes()
             }
-        }.getOrNull() ?: return@withContext null
+        }.getOrNull()
 
-        val decoded = decodeScaled(bytes, maxEdge) ?: return@withContext null
+        if (bytes == null || bytes.isEmpty()) {
+            Log.w(TAG, "取图为空 url=${url.take(120)}")
+            return@withContext null
+        }
+
+        val decoded = decodeScaled(bytes, maxEdge)
+        if (decoded == null) {
+            Log.w(TAG, "图片解码失败 bytes=${bytes.size} url=${url.take(120)}")
+            return@withContext null
+        }
+
+        val flat = flattenOnWhite(decoded)
+        if (flat !== decoded) decoded.recycle()
+
         val out = ByteArrayOutputStream()
-        decoded.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, out)
-        decoded.recycle()
-        Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+        val ok = flat.compress(Bitmap.CompressFormat.JPEG, quality, out)
+        val w = flat.width
+        val h = flat.height
+        flat.recycle()
+        if (!ok) {
+            Log.w(TAG, "JPEG 编码失败 url=${url.take(120)}")
+            return@withContext null
+        }
+        val b64 = Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+        Log.d(TAG, "取图成功 ${w}x${h} jpeg=${out.size()}B b64=${b64.length}B url=${url.take(80)}")
+        b64
+    }
+
+    /**
+     * 把带 alpha 的图铺到白底上。
+     *
+     * 不铺白 → 透明区在 JPEG 里变黑 → 公式/文字不可读 → 模型瞎选。
+     * 注意：即使原图本来就有 alpha，这里也统一重建一次，
+     * 因为 BitmapFactory 解码出的 Bitmap 可能带 Config.HARDWARE 或复用池，不可预测。
+     */
+    private fun flattenOnWhite(src: Bitmap): Bitmap {
+        val flat = Bitmap.createBitmap(src.width, src.height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(flat)
+        canvas.drawColor(Color.WHITE)
+        canvas.drawBitmap(src, 0f, 0f, Paint(Paint.FILTER_BITMAP_FLAG))
+        return flat
     }
 
     /** 先读 bounds 再按 2 的幂降采样，最后精确缩放到长边 ≤ maxEdge。 */
@@ -71,12 +124,12 @@ object ImageFetch {
             BitmapFactory.Options().apply { inSampleSize = sample },
         ) ?: return null
 
-        val longEdge = maxOf(raw.width, raw.height)
+        val longEdge = max(raw.width, raw.height)
         if (longEdge <= maxEdge) return raw
 
         val ratio = maxEdge.toFloat() / longEdge
-        val w = (raw.width * ratio).toInt().coerceAtLeast(1)
-        val h = (raw.height * ratio).toInt().coerceAtLeast(1)
+        val w = max(1, (raw.width * ratio).toInt())
+        val h = max(1, (raw.height * ratio).toInt())
         val scaled = Bitmap.createScaledBitmap(raw, w, h, true)
         if (scaled !== raw) raw.recycle()
         scaled

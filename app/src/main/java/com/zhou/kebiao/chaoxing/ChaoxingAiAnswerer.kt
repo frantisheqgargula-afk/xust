@@ -1,5 +1,6 @@
 package com.zhou.kebiao.chaoxing
 
+import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -37,6 +38,8 @@ class ChaoxingAiAnswerer(
     companion object {
         const val SYSTEM_PROMPT =
             "你是高等数学与影视专业课程的答题专家。只输出一个 JSON，不要 markdown，不要解释。"
+        /** Logcat 过滤用：adb logcat -s ChaoxingAI */
+        const val TAG = "ChaoxingAI"
         /** 单次请求体上限，超过就少传几张选项图（防止 413） */
         private const val MAX_BODY_BYTES = 8 * 1024 * 1024
     }
@@ -77,6 +80,11 @@ class ChaoxingAiAnswerer(
     private fun isRetriable(e: Throwable): Boolean = e !is FatalApiError
 
     private fun callOnce(prompt: String, parts: List<JsonObject>, q: WorkQuestion): AiAnswer {
+        // 图没送到就不该发请求：模型看不到题面只会瞎选，还会被当成"答错"
+        if (q.stemImages.isNotEmpty() && parts.none { it["type"]?.jsonPrimitive?.contentOrNull == "image_url" }) {
+            throw NoImageDelivered("题干图片全部取图失败（共 ${q.stemImages.size} 张）")
+        }
+
         val bodyJson = buildJsonObject {
             put("model", JsonPrimitive(config.model))
             put("temperature", JsonPrimitive(0))
@@ -93,8 +101,12 @@ class ChaoxingAiAnswerer(
             })
         }
         val bodyStr = bodyJson.toString()
+        Log.d(TAG, "请求 model=${config.model} parts=${parts.size} " +
+            "images=${parts.count { it["type"]?.jsonPrimitive?.contentOrNull == "image_url" }} " +
+            "bodyKB=${bodyStr.length / 1024} qid=${q.qid}")
+
         if (bodyStr.length > MAX_BODY_BYTES) {
-            // 极端情况：图片过大。退化为只用题干图 + 文字选项
+            Log.w(TAG, "请求体过大(${bodyStr.length / 1024}KB)，降级为纯文字 qid=${q.qid}")
             return callOnceTextOnly(q)
         }
         val req = Request.Builder()
@@ -107,14 +119,37 @@ class ChaoxingAiAnswerer(
         client.newCall(req).execute().use { resp ->
             val code = resp.code
             val text = resp.body?.string().orEmpty()
+            Log.d(TAG, "响应 qid=${q.qid} code=$code len=${text.length}")
+            Log.d(TAG, "响应体前 300 字 qid=${q.qid}: ${text.take(300)}")
             when {
+                code == 413 -> throw FatalApiError("HTTP 413：请求体过大，可降低图片质量")
+                code == 422 -> throw FatalApiError("HTTP 422：图片 part 格式不被接受")
                 code == 429 -> throw RateLimited("HTTP 429 限流")
                 code in 400..499 -> throw FatalApiError("HTTP $code：${text.take(200)}")
                 !resp.isSuccessful -> error("HTTP $code")
             }
             val content = extractContent(text)
-            return parseAnswer(content, q)
+            val answer = parseAnswer(content, q)
+            Log.d(TAG, "解析结果 qid=${q.qid} letters='${answer.letters}' conf=${answer.confidence} " +
+                "content=${content.take(120)}")
+            // 模型明确说看不到图 → 当作失败，不要当成"答错"
+            if (answer.letters.isBlank() && looksLikeVisionFailure(content)) {
+                throw NoImageDelivered("模型表示无法读取图片：${content.take(120)}")
+            }
+            return answer
         }
+    }
+
+    /** 题干图取图失败：显式异常，避免"请求发出去了但没带图"被误判成模型答错 */
+    private class NoImageDelivered(message: String) : IllegalStateException(message)
+
+    /** 模型回复里出现"看不到图片"类表述 */
+    private fun looksLikeVisionFailure(content: String): Boolean {
+        val s = content.lowercase()
+        return listOf(
+            "看不到", "无法查看", "无法识别", "未能读取", "cannot see", "can't see",
+            "unable to view", "no image", "not able to see", "没有图片", "未收到图片",
+        ).any { s.contains(it) }
     }
 
     /** 体积过大时的降级：不传图片，只用文字题干 + 选项文字 */
@@ -194,11 +229,20 @@ class ChaoxingAiAnswerer(
     private suspend fun buildContentParts(q: WorkQuestion): List<JsonObject> {
         val parts = mutableListOf<JsonObject>()
         parts.add(contentText(buildPrompt(q)))
+        var okImages = 0
+        var failImages = 0
         q.stemImages.forEach { url ->
-            imagePart(url, q)?.let { parts.add(it) }
+            val part = imagePart(url, q)
+            if (part != null) { parts.add(part); okImages++ } else failImages++
         }
         q.sortedOptionsByData().forEach { o ->
-            if (o.imageUrl.isNotBlank()) imagePart(o.imageUrl, q)?.let { parts.add(it) }
+            if (o.imageUrl.isNotBlank()) {
+                val part = imagePart(o.imageUrl, q)
+                if (part != null) { parts.add(part); okImages++ } else failImages++
+            }
+        }
+        if (failImages > 0) {
+            Log.w(TAG, "qid=${q.qid} 图片：成功 $okImages 张，失败 $failImages 张")
         }
         return parts
     }

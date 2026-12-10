@@ -70,6 +70,24 @@ class ChaoxingAutoSolve(
         val hasUnanswered: Boolean get() = unansweredCount > 0
         /** 有可用答案（缓存或 AI 成功）的题数 */
         val usableCount: Int get() = solved.count { it.answered }
+
+        /** 求解成功率 0..1 */
+        val successRatio: Float
+            get() = if (totalCount == 0) 0f else usableCount.toFloat() / totalCount
+
+        /**
+         * 是否允许交卷。
+         *
+         * 闸门理由（真机事故复盘）：初版在全部求解失败时仍盲填 A 并自动提交，
+         * 结果 10 题交上去对 1 错 9，用户完全无法分辨"模型答错"与"链路故障"。
+         * 现在成功率低于 [MIN_SUCCESS_RATIO] 直接禁止提交，必须先看失败原因。
+         */
+        val canSubmit: Boolean get() = successRatio >= MIN_SUCCESS_RATIO
+
+        companion object {
+            /** 成功率下限：低于这个值说明链路基本没通，不该浪费一次提交机会 */
+            const val MIN_SUCCESS_RATIO = 0.5f
+        }
     }
 
     /**
