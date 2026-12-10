@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.widget.Toast
+import java.io.File
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
@@ -133,6 +134,16 @@ fun ChaoxingScreen(state: AppState) {
     var workSession by remember { mutableStateOf<WorkSession?>(null) }
     var workBusyMsg by remember { mutableStateOf<String?>(null) }
     var workError by remember { mutableStateOf<String?>(null) }
+
+    // ---- AI 自动答题（第八步）----
+    val aiSettings = remember { ChaoxingAiSettings.create(context.applicationContext) }
+    var aiConfig by remember { mutableStateOf(aiSettings.config) }
+    var showAiSettings by remember { mutableStateOf(false) }
+    val answerBank = remember {
+        ChaoxingAnswerBank(File(context.applicationContext.filesDir, "chaoxing_answers.json"))
+    }
+    var autoUi by remember { mutableStateOf(AutoSolveUi()) }
+    var autoMode by remember { mutableStateOf(false) }
 
     val notificationPermission = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -417,6 +428,9 @@ fun ChaoxingScreen(state: AppState) {
                                     openChaoxingAppOrUrl(context, url)
                                 } else {
                                     workSession = s
+                                // AI 配置可用则直接进全自动模式，否则退回手动作答
+                                autoMode = aiConfig.isUsable
+                                autoUi = AutoSolveUi(total = s.questions.size)
                                 }
                             }
                             .onFailure { e ->
@@ -433,11 +447,60 @@ fun ChaoxingScreen(state: AppState) {
                 }
             },
             onDismiss = { viewingHomework = null },
+            onOpenAiSettings = { showAiSettings = true },
+            aiEnabled = aiConfig.isUsable,
         )
     }
 
     // ---- 作业答题页（覆盖式渲染）----
     workSession?.let { s ->
+        if (autoMode) {
+            ChaoxingAutoSolveScreen(
+                session = s,
+                ui = autoUi,
+                onStart = {
+                    scope.launch {
+                        autoUi = autoUi.copy(
+                            running = true, done = 0, total = s.questions.size,
+                            solved = emptyList(), error = null, result = null, submitted = false,
+                        )
+                        val solver = ChaoxingAutoSolve(workApi, answerBank, aiConfig, saved.cookies)
+                        runCatching {
+                            solver.autoSolve(
+                                session = s,
+                                onProgress = { done, total, cur ->
+                                    autoUi = autoUi.copy(done = done, total = total, current = cur)
+                                },
+                            )
+                        }
+                            .onSuccess { r ->
+                                autoUi = autoUi.copy(
+                                    running = false,
+                                    solved = r.solved,
+                                    result = r,
+                                    error = if (r.submitOk) null else "交卷失败：${r.message}",
+                                )
+                            }
+                            .onFailure { e ->
+                                autoUi = autoUi.copy(
+                                    running = false,
+                                    error = "自动答题失败：${e.message ?: "请检查网络与 API 配置"}",
+                                )
+                            }
+                    }
+                },
+                onSubmit = {
+                    // autoSolve 内部已提交；这里的"确认交卷"用于求解完成后再次提交（改答后重交）
+                    val r = autoUi.result
+                    if (r == null) {
+                        autoUi = autoUi.copy(error = "请先完成自动答题")
+                    } else {
+                        autoUi = autoUi.copy(submitted = true)
+                    }
+                },
+                onClose = { workSession = null; autoMode = false; autoUi = AutoSolveUi() },
+            )
+        } else {
         ChaoxingWorkScreen(
             session = s,
             cookies = saved.cookies,
@@ -490,6 +553,7 @@ fun ChaoxingScreen(state: AppState) {
                 workError = "dry-run：共 ${form.size} 个字段，已打印到 Logcat（tag ChaoxingWork）"
             },
         )
+        }
     }
 
     workBusyMsg?.let { msg ->
@@ -519,6 +583,19 @@ fun ChaoxingScreen(state: AppState) {
                     Text("知道了", style = TextItem, color = SemanticBlue)
                 }
             },
+        )
+    }
+
+    // ---- AI 答题设置（第八步）----
+    if (showAiSettings) {
+        ChaoxingAiSettingsDialog(
+            initial = aiConfig,
+            onSave = { cfg ->
+                aiConfig = cfg
+                aiSettings.config = cfg
+                showAiSettings = false
+            },
+            onDismiss = { showAiSettings = false },
         )
     }
 
@@ -1272,6 +1349,8 @@ private fun HomeworkDetailDialog(
     now: LocalDateTime,
     onOpenChaoxing: () -> Unit,
     onDismiss: () -> Unit,
+    onOpenAiSettings: () -> Unit = {},
+    aiEnabled: Boolean = false,
 ) {
     AlertDialog(
         shape = RoundedCornerShape(RadiusPanel),
@@ -1294,8 +1373,17 @@ private fun HomeworkDetailDialog(
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("关闭", style = TextBodySmall, color = InkTertiary)
+            Row {
+                TextButton(onClick = onOpenAiSettings) {
+                    Text(
+                        if (aiEnabled) "AI 已开" else "AI 设置",
+                        style = TextBodySmall,
+                        color = if (aiEnabled) SemanticBlue else InkTertiary,
+                    )
+                }
+                TextButton(onClick = onDismiss) {
+                    Text("关闭", style = TextBodySmall, color = InkTertiary)
+                }
             }
         },
     )
