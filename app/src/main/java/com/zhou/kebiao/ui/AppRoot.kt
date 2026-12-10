@@ -13,11 +13,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DateRange
@@ -38,6 +40,15 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import com.zhou.kebiao.chaoxing.AutoSolveUi
+import com.zhou.kebiao.chaoxing.ChaoxingWorkApi
+import com.zhou.kebiao.chaoxing.ChaoxingAutoSolveScreen
+import com.zhou.kebiao.chaoxing.ChaoxingAutoSolve
+import com.zhou.kebiao.chaoxing.ChaoxingApi
+import com.zhou.kebiao.chaoxing.ChaoxingAnswerBank
+import com.zhou.kebiao.chaoxing.ChaoxingAiSettingsDialog
+import com.zhou.kebiao.chaoxing.ChaoxingAiSettings
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -67,8 +78,13 @@ import com.zhou.kebiao.ui.components.LocalBottomBarClearance
 import com.zhou.kebiao.ui.components.liquidTabTransitionSpec
 import com.zhou.kebiao.ui.settings.SettingsScreen
 import com.zhou.kebiao.ui.theme.Canvas
+import com.zhou.kebiao.ui.theme.Coral
+import com.zhou.kebiao.ui.theme.InkSecondary
 import com.zhou.kebiao.ui.theme.RadiusPanel
 import com.zhou.kebiao.ui.theme.SemanticBlue
+import com.zhou.kebiao.ui.theme.TextBodySmall
+import com.zhou.kebiao.ui.theme.TextItem
+import com.zhou.kebiao.ui.theme.TextTitle
 import com.zhou.kebiao.ui.today.TodayScreen
 import com.zhou.kebiao.ui.web.SyncTarget
 import com.zhou.kebiao.ui.web.WebImportScreen
@@ -298,6 +314,12 @@ fun AppRoot(
         }
     }
 
+    // ---- 作业答题全屏覆盖层 ----
+    // 必须画在 Scaffold 之外：否则会被顶部子标签挤压、底部被悬浮玻璃导航栏遮挡。
+    appState.workFlow?.let { flow ->
+        WorkFlowOverlay(state = appState, flow = flow)
+    }
+
     if (showImportChooser) {
         AlertDialog(
             shape = RoundedCornerShape(RadiusPanel),
@@ -367,6 +389,181 @@ fun AppRoot(
                 pendingUpdate = null
             },
             onDismiss = { pendingUpdate = null },
+        )
+    }
+}
+
+/**
+ * 作业答题全屏覆盖层。
+ *
+ * 为什么要在这里而不是 ChaoxingScreen 内部：
+ * 初版把答题页塞进 AcademicScreen 的子标签内容区，结果：
+ *  1) 顶部仍显示「作业/成绩/考试/空教室」标签行，页面被挤掉一大块；
+ *  2) 底部「重新求解 / 确认交卷」被悬浮玻璃导航栏盖住，点不到。
+ * 全屏页必须画在 Scaffold 的 content 之上，这里用 Surface 铺满并吃掉返回手势。
+ */
+@Composable
+private fun WorkFlowOverlay(state: AppState, flow: WorkFlowState) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val api = remember { ChaoxingApi() }
+    val workApi = remember { ChaoxingWorkApi(api) }
+    val aiSettings = remember { ChaoxingAiSettings.create(context.applicationContext) }
+    val bank = remember {
+        ChaoxingAnswerBank(File(context.applicationContext.filesDir, "chaoxing_answers.json"))
+    }
+    val cookies = state.chaoxingState.cookies
+    var cfg by remember { mutableStateOf(aiSettings.config) }
+    var ui by remember { mutableStateOf(AutoSolveUi(total = flow.session.questions.size)) }
+    var showSettings by remember { mutableStateOf(false) }
+    var session by remember { mutableStateOf(flow.session) }
+    // 「‹ 返回」与系统返回键共用同一套逻辑，避免两处行为不一致
+    var showExitConfirm by remember { mutableStateOf(false) }
+
+    fun requestClose() {
+        // 求解/提交进行中：明确告知，避免"按了返回没反应"被当成卡死
+        if (ui.running || ui.submitting) {
+            ui = ui.copy(error = "正在${if (ui.submitting) "提交" else "求解"}中，请稍候再退出")
+            return
+        }
+        if (ui.solved.isNotEmpty() && !ui.submitted) {   // 已求解未提交 → 二次确认
+            showExitConfirm = true
+        } else {
+            state.closeWorkFlow()
+        }
+    }
+
+    /**
+     * 系统返回键。
+     *
+     * 事故修复：初版覆盖层没有 BackHandler，返回键直接穿透到 Activity，
+     * 表现为"按返回整个 App 直接退出"，而不是回到上一个界面。
+     * 项目里其它全屏页（WebImportScreen / EmptyRoomScreen）都有 BackHandler，这里漏了。
+     */
+    androidx.activity.compose.BackHandler {
+        requestClose()
+    }
+
+    androidx.compose.material3.Surface(
+        Modifier.fillMaxSize(),
+        color = Canvas,
+    ) {
+        // 覆盖层画在 Scaffold 之外，拿不到 Scaffold 的 contentWindowInsets，
+        // 必须自己加状态栏/导航栏内边距，否则「返回」会被状态栏图标压住。
+        Box(
+            Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.statusBars)
+                .windowInsetsPadding(WindowInsets.navigationBars),
+        ) {
+            ChaoxingAutoSolveScreen(
+            session = session,
+            ui = ui,
+            onSolve = {
+                scope.launch {
+                    ui = ui.copy(
+                        running = true, done = 0, total = session.questions.size,
+                        solved = emptyList(), result = null, error = null,
+                        solvedReady = false, submitted = false,
+                    )
+                    val solver = ChaoxingAutoSolve(workApi, bank, cfg, cookies)
+                    runCatching { solver.solveAll(session) { done, total, cur ->
+                        ui = ui.copy(done = done, total = total, current = cur)
+                    } }
+                        .onSuccess { list ->
+                            ui = ui.copy(running = false, solved = list, solvedReady = true)
+                        }
+                        .onFailure { e ->
+                            ui = ui.copy(running = false, error = "求解失败：${e.message ?: "未知错误"}")
+                        }
+                }
+            },
+            onSubmit = {
+                scope.launch {
+                    ui = ui.copy(submitting = true, error = null)
+                    val solver = ChaoxingAutoSolve(workApi, bank, cfg, cookies)
+                    runCatching { solver.submitAndGrade(session, ui.solved) }
+                        .onSuccess { r ->
+                            ui = ui.copy(
+                                submitting = false,
+                                submitted = r.submitOk,
+                                result = r,
+                                error = if (r.submitOk) null else "交卷失败：${r.message}",
+                            )
+                        }
+                        .onFailure { e ->
+                            ui = ui.copy(submitting = false, error = "交卷失败：${e.message ?: "网络异常"}")
+                        }
+                }
+            },
+            onRedo = {
+                scope.launch {
+                    val base = ui.result ?: return@launch
+                    ui = ui.copy(running = true, error = null)
+                    val solver = ChaoxingAutoSolve(workApi, bank, cfg, cookies)
+                    runCatching {
+                        solver.redoAndResubmit(
+                            session = session,
+                            previous = base,
+                            onSessionRefreshed = { session = it },
+                        ) { done, total, cur ->
+                            ui = ui.copy(done = done, total = total, current = cur)
+                        }
+                    }
+                        .onSuccess { r ->
+                            ui = ui.copy(running = false, result = r, solved = r.solved)
+                        }
+                        .onFailure { e ->
+                            ui = ui.copy(running = false, error = "重做失败：${e.message ?: "网络异常"}")
+                        }
+                }
+            },
+            onClose = { requestClose() },
+            onOpenAiSettings = { showSettings = true },
+            onClearBank = {
+                bank.clear()
+                ui = AutoSolveUi(total = session.questions.size)
+            },
+        )
+        }
+    }
+
+    // 已求解但未提交时退出，给一次确认（避免误触返回丢掉整轮求解结果）
+    if (showExitConfirm) {
+        AlertDialog(
+            onDismissRequest = { showExitConfirm = false },
+            shape = RoundedCornerShape(RadiusPanel),
+            title = { Text("退出本次答题？", style = TextTitle) },
+            text = {
+                Text(
+                    "已求解 ${ui.solved.count { it.answered }}/${ui.total} 题但尚未交卷，退出后本次结果不会保存。",
+                    style = TextBodySmall,
+                    color = InkSecondary,
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showExitConfirm = false
+                    state.closeWorkFlow()
+                }) { Text("退出", style = TextItem, color = Coral) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showExitConfirm = false }) {
+                    Text("继续答题", style = TextItem, color = SemanticBlue)
+                }
+            },
+        )
+    }
+
+    if (showSettings) {
+        ChaoxingAiSettingsDialog(
+            initial = cfg,
+            onSave = { newCfg ->
+                cfg = newCfg
+                aiSettings.config = newCfg
+                showSettings = false
+            },
+            onDismiss = { showSettings = false },
         )
     }
 }

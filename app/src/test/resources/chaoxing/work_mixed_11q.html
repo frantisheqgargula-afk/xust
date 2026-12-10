@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<!--
+  fixture: 混合卷 A（11 题：7 单选 / 3 多选 / 1 判断）
+  用途：ChaoxingWorkParser 单测回归。
+  结构按学习通作业页 (mooc1.chaoxing.com/mooc-ans/work) 真实元素命名复刻：
+  每题 <div class="padBom50 questionLi">，题型 typeName，选项 <div class="clearfix answerBg"> + <span data="真实字母">显示字母</span>。
+  ⚠️ 这是"按真实结构复刻"的合成样本，非真实抓包；拿到真实作业页 HTML 后应替换本文件并复核断言。
+-->
+<html><head><meta charset="utf-8"><title>作业详情</title></head><body>
+<form id="form1" action="/mooc-ans/work/addStudentWorkNew" method="post">
+  <input type="hidden" name="courseId" value="265959825">
+  <input type="hidden" name="classId" value="151596030">
+  <input type="hidden" name="knowledgeid" value="0">
+  <input type="hidden" name="cpi" value="568465273">
+  <input type="hidden" name="api" value="1">
+  <input type="hidden" name="workAnswerId" value="7788990011">
+  <input type="hidden" name="workRelationId" value="5566778899">
+  <input type="hidden" name="oldWorkId" value="5566778899">
+  <input type="hidden" name="fullScore" value="100">
+  <input type="hidden" name="totalQuestionNum" value="11">
+  <input type="hidden" name="enc_work" value="ENCWORKTOKEN_A">
+  <input type="hidden" name="standardEnc" value="STDENC_A">
+  <input type="hidden" name="jobid" value="">
+  <input type="hidden" name="pyFlag" value="">
+  <input type="hidden" name="answerwqbid" value="">
+  <input type="hidden" name="randomOptions" value="true">
+  <input type="hidden" name="workTimesEnc" value="WTENC_A">
+  <input type="hidden" name="userId" value="100000001">
+  <input type="hidden" name="mooc2" value="1">
+  <input type="hidden" name="isAccessibleCustomFid" value="">
+  <input type="hidden" name="limitWorkSubmitTimes" value="0">
+  <input type="hidden" name="matchEnc" value="MATCHENC_A">
+  <input type="hidden" name="uploadTimeStamp" value="1700000000000">
+  <input type="hidden" name="uploadEnc" value="UPLOADENC_A">
+  <input type="hidden" name="cfid" value="12345">
+  <input type="hidden" name="oldSchoolId" value="">
+
+  <!-- ================= Q1 单选 + 图片题干 + 选项乱序 ================= -->
+  <div class="padBom50 questionLi">
+    <h3 class="mark_name colorDeep">1.<span class="colorShallow">（单选题）</span>
+      <input type="hidden" typeName="单选题" id="question2001" value="2001">
+      <input type="hidden" name="answertype2001" value="0">
+    </h3>
+    <div class="stem_answer">
+      <div class="clearfix"><span>如图所示，该极限的值为（ ）</span>
+        <img src="https://p.ananas.chaoxing.com/star3/origin/q2001_stem.png">
+      </div>
+      <div class="clearfix answerBg">
+        <span class="num_option fl" data="C">A</span>
+        <div class="fl answer_p">0</div>
+      </div>
+      <div class="clearfix answerBg">
+        <span class="num_option fl" data="A">B</span>
+        <div class="fl answer_p">1</div>
+      </div>
+      <div class="clearfix answerBg">
+        <span class="num_option fl" data="B">C</span>
+        <div class="fl answer_p">无穷大</div>
+      </div>
+      <div class="clearfix answerBg">
+        <span class="num_option fl" data="D">D</span>
+        <div class="fl answer_p">不存在</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= Q2 单选 纯文字 ================= -->
+  <div class="padBom50 questionLi">
+    <h3 class="mark_name colorDeep">2.<span class="colorShallow">（单选题）</span>
+      <input type="hidden" typeName="单选题" id="question2002" value="2002">
+      <input type="hidden" name="answertype2002" value="0">
+    </h3>
+    <div class="stem_answer">
+      <div class="clearfix"><span>函数在某点可导是它在该点连续的（ ）</span></div>
+      <div class="clearfix answerBg">
+        <span class="num_option fl" data="A">A</span>
+        <div class="fl answer_p">充分条件</div>
+      </div>
+      <div class="clearfix answerBg">
+        <span class="num_option fl" data="B">B</span>
+        <div class="fl answer_p">必要条件</div>
+      </div>
+      <div class="clearfix answerBg">
+        <span class="num_option fl" data="C">C</span>
+        <div class="fl answer_p">充要条件</div>
+      </div>
+      <div class="clearfix answerBg">
+        <span class="num_option fl" data="D">D</span>
+        <div class="fl answer_p">无关条件</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= Q3 单选 ================= -->
+  <div class="padBom50 questionLi">
+    <h3 class="mark_name colorDeep">3.<span class="colorShallow">（单选题）</span>
+      <input type="hidden" typeName="单选题" id="question2003" value="2003">
+      <input type="hidden" name="answertype2003" value="0">
+    </h3>
+    <div class="stem_answer">
+      <div class="clearfix"><span>下列级数收敛的是（ ）</span></div>
+      <div class="clearfix answerBg"><span class="num_option fl" data="B">A</span><div class="fl answer_p">调和级数</div></div>
+      <div class="clearfix answerBg"><span class="num_option fl" data="C">B</span><div class="fl answer_p">p=1/2 的 p 级数</div></div>
+      <div class="clearfix answerBg"><span class="num_option fl" data="A">C</span><div class="fl answer_p">p=2 的 p 级数</div></div>
+      <div class="clearfix answerBg"><span class="num_option fl" data="D">D</span><div class="fl answer_p">以上都不收敛</div></div>
+    </div>
+  </div>
+
+  <!-- ================= Q4 单选 ================= -->
+  <div class="padBom50 questionLi">
+    <h3 class="mark_name colorDeep">4.<span class="colorShallow">（单选题）</span>
+      <input type="hidden" typeName="单选题" id="question2004" value="2004">
+      <input type="hidden" name="answertype2004" value="0">
+    </h3>
+    <div class="stem_answer">
+      <div class="clearfix"><span>矩阵 A 可逆的充要条件是（ ）</span></div>
+      <div class="clearfix answerBg"><span class="num_option fl" data="D">A</span><div class="fl answer_p">A 为方阵</div></div>
+      <div class="clearfix answerBg"><span class="num_option fl" data="A">B</span><div class="fl answer_p">|A| ≠ 0</div></div>
+      <div class="clearfix answerBg"><span class="num_option fl" data="B">C</span><div class="fl answer_p">A 的元素全非零</div></div>
+      <div class="clearfix answerBg"><span class="num_option fl" data="C">D</span><div class="fl answer_p">A 对称</div></div>
+    </div>
+  </div>
+
+  <!-- ================= Q5 单选 ================= -->
+  <div class="padBom50 questionLi">
+    <h3 class="mark_name colorDeep">5.<span class="colorShallow">（单选题）</span>
+      <input type="hidden" typeName="单选题" id="question2005" value="2005">
+      <input type="hidden" name="answertype2005" value="0">
+    </h3>
+    <div class="stem_answer">
+      <div class="clearfix"><span>极限 lim(x→0) sinx/x 等于（ ）</span></div>
+      <div class="clearfix answerBg"><span class="num_option fl" data="A">A</span><div class="fl answer_p">1</div></div>
+      <div class="clearfix answerBg"><span class="num_option fl" data="B">B</span><div class="fl answer_p">0</div></div>
+      <div class="clearfix answerBg"><span class="num_option fl" data="C">C</span><div class="fl answer_p">∞</div></div>
+      <div class="clearfix answerBg"><span class="num_option fl" data="D">D</span><div class="fl answer_p">不存在</div></div>
+    </div>
+  </div>
+
+  <!-- ================= Q6 单选 ================= -->
+  <div class="padBom50 questionLi">
+    <h3 class="mark_name colorDeep">6.<span class="colorShallow">（单选题）</span>
+      <input type="hidden" typeName="单选题" id="question2006" value="2006">
+      <input type="hidden" name="answertype2006" value="0">
+    </h3>
+    <div class="stem_answer">
+      <div class="clearfix"><span>导数的几何意义是（ ）</span></div>
+      <div class="clearfix answerBg"><span class="num_option fl" data="B">A</span><div class="fl answer_p">函数值</div></div>
+      <div class="clearfix answerBg"><span class="num_option fl" data="C">B</span><div class="fl answer_p">切线斜率</div></div>
+      <div class="clearfix answerBg"><span class="num_option fl" data="A">C</span><div class="fl answer_p">曲率</div></div>
+      <div class="clearfix answerBg"><span class="num_option fl" data="D">D</span><div class="fl answer_p">面积</div></div>
+    </div>
+  </div>
+
+  <!-- ================= Q7 单选 ================= -->
+  <div class="padBom50 questionLi">
+    <h3 class="mark_name colorDeep">7.<span class="colorShallow">（单选题）</span>
+      <input type="hidden" typeName="单选题" id="question2007" value="2007">
+      <input type="hidden" name="answertype2007" value="0">
+    </h3>
+    <div class="stem_answer">
+      <div class="clearfix"><span>下列属于齐次线性方程组的是（ ）</span></div>
+      <div class="clearfix answerBg"><span class="num_option fl" data="A">A</span><div class="fl answer_p">Ax=b, b≠0</div></div>
+      <div class="clearfix answerBg"><span class="num_option fl" data="B">B</span><div class="fl answer_p">Ax=0</div></div>
+      <div class="clearfix answerBg"><span class="num_option fl" data="C">C</span><div class="fl answer_p">A+bx=0</div></div>
+      <div class="clearfix answerBg"><span class="num_option fl" data="D">D</span><div class="fl answer_p">以上皆非</div></div>
+    </div>
+  </div>
+
+  <!-- ================= Q8 多选 ================= -->
+  <div class="padBom50 questionLi">
+    <h3 class="mark_name colorDeep">8.<span class="colorShallow">（多选题）</span>
+      <input type="hidden" typeName="多选题" id="question2008" value="2008">
+      <input type="hidden" name="answertype2008" value="1">
+    </h3>
+    <div class="stem_answer">
+      <div class="clearfix"><span>下列哪些是初等函数（ ）</span></div>
+      <div class="clearfix answerBg"><span class="num_option fl" data="A">A</span><div class="fl answer_p">幂函数</div></div>
+      <div class="clearfix answerBg"><span class="num_option fl" data="B">B</span><div class="fl answer_p">指数函数</div></div>
+      <div class="clearfix answerBg"><span class="num_option fl" data="C">C</span><div class="fl answer_p">分段函数</div></div>
+      <div class="clearfix answerBg"><span class="num_option fl" data="D">D</span><div class="fl answer_p">三角函数</div></div>
+    </div>
+  </div>
+
+  <!-- ================= Q9 多选 ================= -->
+  <div class="padBom50 questionLi">
+    <h3 class="mark_name colorDeep">9.<span class="colorShallow">（多选题）</span>
+      <input type="hidden" typeName="多选题" id="question2009" value="2009">
+      <input type="hidden" name="answertype2009" value="1">
+    </h3>
+    <div class="stem_answer">
+      <div class="clearfix"><span>关于行列式，正确的有（ ）</span></div>
+      <div class="clearfix answerBg"><span class="num_option fl" data="A">A</span><div class="fl answer_p">转置不变</div></div>
+      <div class="clearfix answerBg"><span class="num_option fl" data="B">B</span><div class="fl answer_p">换行变号</div></div>
+      <div class="clearfix answerBg"><span class="num_option fl" data="C">C</span><div class="fl answer_p">可加性</div></div>
+      <div class="clearfix answerBg"><span class="num_option fl" data="D">D</span><div class="fl answer_p">与元素无关</div></div>
+    </div>
+  </div>
+
+  <!-- ================= Q10 多选 ================= -->
+  <div class="padBom50 questionLi">
+    <h3 class="mark_name colorDeep">10.<span class="colorShallow">（多选题）</span>
+      <input type="hidden" typeName="多选题" id="question2010" value="2010">
+      <input type="hidden" name="answertype2010" value="1">
+    </h3>
+    <div class="stem_answer">
+      <div class="clearfix"><span>下列结论正确的有（ ）</span></div>
+      <div class="clearfix answerBg"><span class="num_option fl" data="A">A</span><div class="fl answer_p">可导必连续</div></div>
+      <div class="clearfix answerBg"><span class="num_option fl" data="B">B</span><div class="fl answer_p">连续必可导</div></div>
+      <div class="clearfix answerBg"><span class="num_option fl" data="C">C</span><div class="fl answer_p">可微必可导</div></div>
+      <div class="clearfix answerBg"><span class="num_option fl" data="D">D</span><div class="fl answer_p">可导必可微</div></div>
+    </div>
+  </div>
+
+  <!-- ================= Q11 判断（data=true/false） ================= -->
+  <div class="padBom50 questionLi">
+    <h3 class="mark_name colorDeep">11.<span class="colorShallow">（判断题）</span>
+      <input type="hidden" typeName="判断题" id="question2011" value="2011">
+      <input type="hidden" name="answertype2011" value="3">
+    </h3>
+    <div class="stem_answer">
+      <div class="clearfix"><span>单调有界数列必有极限。</span></div>
+      <div class="clearfix answerBg"><span class="num_option fl" data="true">对</span><div class="fl answer_p">正确</div></div>
+      <div class="clearfix answerBg"><span class="num_option fl" data="false">错</span><div class="fl answer_p">错误</div></div>
+    </div>
+  </div>
+
+  <div class="ZyBottom"><span>共 11 题</span></div>
+</form>
+</body></html>

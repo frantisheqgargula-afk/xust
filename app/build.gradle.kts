@@ -1,4 +1,4 @@
-import java.io.FileInputStream
+﻿import java.io.FileInputStream
 import java.util.Properties
 
 plugins {
@@ -27,8 +27,8 @@ android {
         applicationId = "com.xust.helper"
         minSdk = 26
         targetSdk = 36
-        versionCode = 14
-        versionName = "2.2.3"
+        versionCode = 25
+        versionName = "2.2.4-ai-r11"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -65,6 +65,8 @@ android {
     }
     buildFeatures {
         compose = true
+        // 界面需要显示版本号，用于确认"装的到底是不是新包"
+        buildConfig = true
     }
 }
 
@@ -83,6 +85,7 @@ dependencies {
     implementation(libs.okhttp)
     implementation(libs.zxing.embedded)
     implementation(libs.alipay.sdk)
+    implementation(libs.androidx.security.crypto)
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)

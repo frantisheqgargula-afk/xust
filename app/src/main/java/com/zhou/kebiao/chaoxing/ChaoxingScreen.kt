@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.widget.Toast
+import java.io.File
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
@@ -92,6 +93,7 @@ import com.zhou.kebiao.ui.theme.SemanticBlue
 import com.zhou.kebiao.ui.theme.ShadowSoft
 import com.zhou.kebiao.ui.theme.Surface
 import com.zhou.kebiao.ui.theme.SurfaceMuted
+import com.zhou.kebiao.ui.theme.TextBody
 import com.zhou.kebiao.ui.theme.TextBodySmall
 import com.zhou.kebiao.ui.theme.TextCaption
 import com.zhou.kebiao.ui.theme.TextItem
@@ -126,6 +128,16 @@ fun ChaoxingScreen(state: AppState) {
     var viewingHomework by remember { mutableStateOf<ChaoxingHomework?>(null) }
     var viewingNotice by remember { mutableStateOf<ChaoxingNotice?>(null) }
     var expandedCourseKey by remember { mutableStateOf<String?>(null) }
+
+    // ---- 作业答题：题页由 AppRoot 全屏渲染；本页只负责取题与失败回退 ----
+    val workApi = remember { ChaoxingWorkApi(api) }
+    var workBusyMsg by remember { mutableStateOf<String?>(null) }
+    var workError by remember { mutableStateOf<String?>(null) }
+
+    // ---- AI 自动答题（第八步）----
+    val aiSettings = remember { ChaoxingAiSettings.create(context.applicationContext) }
+    var aiConfig by remember { mutableStateOf(aiSettings.config) }
+    var showAiSettings by remember { mutableStateOf(false) }
 
     val notificationPermission = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -396,9 +408,82 @@ fun ChaoxingScreen(state: AppState) {
             now = now,
             onOpenChaoxing = {
                 viewingHomework = null
-                openChaoxingAppOrUrl(context, hw.detailUrl.takeIf { it.startsWith("http") })
+                val url = hw.detailUrl
+                if (url.startsWith("http") && hw.isPending) {
+                    // 作业/章节测验走应用内答题页
+                    workBusyMsg = "正在打开作业…"
+                    workError = null
+                    scope.launch {
+                        runCatching { workApi.openWork(saved.cookies, url) }
+                            .onSuccess { s ->
+                                workBusyMsg = null
+                                if (s.questions.isEmpty()) {
+                                    workError = "未解析到题目，已改为跳转学习通"
+                                    openChaoxingAppOrUrl(context, url)
+                                } else {
+                                    // 交给 AppRoot 全屏渲染（避免被子标签与底部导航挤压）
+                                    state.openWorkFlow(s, autoMode = aiConfig.isUsable)
+                                }
+                            }
+                            .onFailure { e ->
+                                workBusyMsg = null
+                                workError = when (e) {
+                                    is ChaoxingSessionExpiredException -> "学习通登录已过期，请重新登录后再试"
+                                    else -> "打开作业失败：${e.message ?: "请稍后重试"}"
+                                }
+                                openChaoxingAppOrUrl(context, url)
+                            }
+                    }
+                } else {
+                    openChaoxingAppOrUrl(context, url.takeIf { it.startsWith("http") })
+                }
             },
             onDismiss = { viewingHomework = null },
+            onOpenAiSettings = { showAiSettings = true },
+            aiEnabled = aiConfig.isUsable,
+        )
+    }
+
+    workBusyMsg?.let { msg ->
+        AlertDialog(
+            onDismissRequest = {},
+            shape = RoundedCornerShape(RadiusPanel),
+            title = null,
+            text = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = SemanticBlue)
+                    Spacer(Modifier.width(12.dp))
+                    Text(msg, style = TextBody, color = InkPrimary)
+                }
+            },
+            confirmButton = {},
+        )
+    }
+
+    workError?.let { msg ->
+        AlertDialog(
+            onDismissRequest = { workError = null },
+            shape = RoundedCornerShape(RadiusPanel),
+            title = { Text("提示", style = TextTitle) },
+            text = { Text(msg, style = TextBodySmall, color = InkSecondary) },
+            confirmButton = {
+                TextButton(onClick = { workError = null }) {
+                    Text("知道了", style = TextItem, color = SemanticBlue)
+                }
+            },
+        )
+    }
+
+    // ---- AI 答题设置（第八步）----
+    if (showAiSettings) {
+        ChaoxingAiSettingsDialog(
+            initial = aiConfig,
+            onSave = { cfg ->
+                aiConfig = cfg
+                aiSettings.config = cfg
+                showAiSettings = false
+            },
+            onDismiss = { showAiSettings = false },
         )
     }
 
@@ -1152,6 +1237,8 @@ private fun HomeworkDetailDialog(
     now: LocalDateTime,
     onOpenChaoxing: () -> Unit,
     onDismiss: () -> Unit,
+    onOpenAiSettings: () -> Unit = {},
+    aiEnabled: Boolean = false,
 ) {
     AlertDialog(
         shape = RoundedCornerShape(RadiusPanel),
@@ -1174,8 +1261,17 @@ private fun HomeworkDetailDialog(
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("关闭", style = TextBodySmall, color = InkTertiary)
+            Row {
+                TextButton(onClick = onOpenAiSettings) {
+                    Text(
+                        if (aiEnabled) "AI 已开" else "AI 设置",
+                        style = TextBodySmall,
+                        color = if (aiEnabled) SemanticBlue else InkTertiary,
+                    )
+                }
+                TextButton(onClick = onDismiss) {
+                    Text("关闭", style = TextBodySmall, color = InkTertiary)
+                }
             }
         },
     )

@@ -1,0 +1,101 @@
+﻿<!DOCTYPE html>
+<!--
+  fixture: 依据真实开源实现核对过的结构（第三版）
+  来源交叉验证：
+   1. TextlineX/chaoxing-ai-assistant —— q.querySelectorAll('.answerBg, .answer_item, .options li')
+      字母取 opt.querySelector('.num_option, .num_option_dx, b').innerText，题干取 q.querySelector('h3')
+   2. 学习通 AI 助教（scriptcat 9009）—— 新版 .questionLi + .newZy_TItle + .stem_answer .answerBg
+   3. 超星题目提取器 v5.1.1 —— stem_answer / answerBg / answer_p / num_option 结构，
+      并明确说明"兼容部分页面不再使用 ul/li 作为选项容器"
+   4. lobehub DOM 文档 —— <span class="choice215094526 num_option fl">A</span>（注意：无 data 属性）
+
+  ⚠️ 本 fixture 刻意采用"无 data 属性、字母写在 num_option 文本里"的真实写法，
+     旧解析器依赖 span[data="X"]，在此结构下必然解析出 0 个选项。
+-->
+<html><head><meta charset="utf-8"></head><body>
+<form id="form1" action="/mooc-ans/work/addStudentWorkNew" method="post">
+  <input type="hidden" name="courseId" value="265959825">
+  <input type="hidden" name="classId" value="151596030">
+  <input type="hidden" name="knowledgeid" value="0">
+  <input type="hidden" name="cpi" value="568465273">
+  <input type="hidden" name="workAnswerId" value="7788990011">
+  <input type="hidden" name="workRelationId" value="5566778899">
+  <input type="hidden" name="fullScore" value="100">
+  <input type="hidden" name="randomOptions" value="true">
+
+  <!-- Q1 单选：题干在 h3 里（真实写法），选项字母在 num_option 文本 -->
+  <div class="padBom50 questionLi" data="2001">
+    <h3 class="mark_name colorDeep">1.<span class="colorShallow">（单选题）</span>下列关于矩阵秩的说法正确的是（　）
+      <input type="hidden" name="answertype2001" value="0">
+    </h3>
+    <div class="stem_answer">
+      <div class="clearfix answerBg workTextWrap">
+        <span class="choice200101 num_option fl">A</span>
+        <div class="fl answer_p">秩等于行数</div>
+      </div>
+      <div class="clearfix answerBg workTextWrap">
+        <span class="choice200102 num_option fl">B</span>
+        <div class="fl answer_p">秩不超过行数与列数的较小者</div>
+      </div>
+      <div class="clearfix answerBg workTextWrap">
+        <span class="choice200103 num_option fl">C</span>
+        <div class="fl answer_p">秩一定等于列数</div>
+      </div>
+      <div class="clearfix answerBg workTextWrap">
+        <span class="choice200104 num_option fl">D</span>
+        <div class="fl answer_p">零矩阵的秩为 1</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Q2 单选：题干带图片（放在 h3 之后、选项之前） -->
+  <div class="padBom50 questionLi" data="2002">
+    <h3 class="mark_name colorDeep">2.<span class="colorShallow">（单选题）</span>
+      <input type="hidden" name="answertype2002" value="0">
+    </h3>
+    <div class="newZy_TItle">
+      <p>求下图极限的值：</p>
+      <p><img src="https://p.ananas.chaoxing.com/star3/origin/q2002_stem.png"></p>
+    </div>
+    <div class="stem_answer">
+      <div class="clearfix answerBg workTextWrap">
+        <span class="choice200201 num_option fl">A</span><div class="fl answer_p">1</div>
+      </div>
+      <div class="clearfix answerBg workTextWrap">
+        <span class="choice200202 num_option fl">B</span><div class="fl answer_p">0</div>
+      </div>
+      <div class="clearfix answerBg workTextWrap">
+        <span class="choice200203 num_option fl">C</span><div class="fl answer_p">∞</div>
+      </div>
+      <div class="clearfix answerBg workTextWrap">
+        <span class="choice200204 num_option fl">D</span><div class="fl answer_p">不存在</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Q3 多选 -->
+  <div class="padBom50 questionLi" data="2003">
+    <h3 class="mark_name colorDeep">3.<span class="colorShallow">（多选题）</span>下列哪些是初等函数（　）
+      <input type="hidden" name="answertype2003" value="1">
+    </h3>
+    <div class="stem_answer">
+      <div class="clearfix answerBg workTextWrap"><span class="num_option fl">A</span><div class="fl answer_p">幂函数</div></div>
+      <div class="clearfix answerBg workTextWrap"><span class="num_option fl">B</span><div class="fl answer_p">指数函数</div></div>
+      <div class="clearfix answerBg workTextWrap"><span class="num_option fl">C</span><div class="fl answer_p">分段函数</div></div>
+      <div class="clearfix answerBg workTextWrap"><span class="num_option fl">D</span><div class="fl answer_p">三角函数</div></div>
+    </div>
+  </div>
+
+  <!-- Q4 判断：选项显示"对/错"，提交值应为 true/false -->
+  <div class="padBom50 questionLi" data="2004">
+    <h3 class="mark_name colorDeep">4.<span class="colorShallow">（判断题）</span>任意两个同阶方阵的乘积一定可交换。
+      <input type="hidden" name="answertype2004" value="3">
+    </h3>
+    <div class="stem_answer">
+      <div class="clearfix answerBg workTextWrap"><span class="num_option fl">对</span><div class="fl answer_p">正确</div></div>
+      <div class="clearfix answerBg workTextWrap"><span class="num_option fl">错</span><div class="fl answer_p">错误</div></div>
+    </div>
+  </div>
+
+  <div class="ZyBottom"><span>共 4 题</span></div>
+</form></body></html>

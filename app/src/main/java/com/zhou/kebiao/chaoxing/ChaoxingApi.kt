@@ -47,7 +47,7 @@ data class ChaoxingSyncResult(
  */
 class ChaoxingApi {
     companion object {
-        private const val UA =
+        internal const val UA =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
                 "(KHTML, like Gecko) Chrome/118.0.0.0 Safari/537.36"
 
@@ -136,6 +136,14 @@ class ChaoxingApi {
             .readTimeout(22, TimeUnit.SECONDS)
             .followRedirects(true)
             .build()
+
+    /**
+     * 作业 / 章节测验答题复用同一个 CookieJar（登录态一致，避免 3004/登录页）。
+     * 注意：本类无成员状态，Cookie 必须由调用方传入（来自 ChaoxingSavedState.cookies）。
+     * 这不是规格里"buildClient(jar)"那种写法——原写法引用的是局部变量 jar，类里并不存在，会编译失败。
+     */
+    internal fun workClient(cookies: Map<String, String>): OkHttpClient =
+        buildClient(ScopedChaoxingCookieJar(cookies))
 
     private fun executeGet(
         client: OkHttpClient,

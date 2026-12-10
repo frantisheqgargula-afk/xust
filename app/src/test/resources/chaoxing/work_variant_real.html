@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<!--
+  fixture: 学习通真实结构的"变体"页面（无 stem_answer 容器）。
+  用途：回归题干提取。
+  事故背景：初版 ParseBlock 硬编码 class="stem_answer"，该 class 在真实页面不存在时
+  stemIdx=-1 → 题干文字与图片全空 → 模型只看到选项 → 每题编出 ABD/false 并给 100% 置信度。
+  本 fixture 故意用不同的容器与 class 名，验证回退策略能拿到题干。
+-->
+<html><head><meta charset="utf-8"></head><body>
+<form id="form1" action="/mooc-ans/work/addStudentWorkNew" method="post">
+  <input type="hidden" name="courseId" value="265959825">
+  <input type="hidden" name="classId" value="151596030">
+  <input type="hidden" name="cpi" value="568465273">
+  <input type="hidden" name="workAnswerId" value="9900112233">
+  <input type="hidden" name="workRelationId" value="4455667788">
+  <input type="hidden" name="fullScore" value="100">
+
+  <!-- 题 1：题头用 <h3>，题干容器是 mark_content（非 stem_answer） -->
+  <div class="padBom50 questionLi">
+    <h3 class="mark_name colorDeep">1.<span class="colorShallow">（单选题）</span>
+      <input type="hidden" typeName="单选题" id="question5001" value="5001">
+      <input type="hidden" name="answertype5001" value="0">
+    </h3>
+    <div class="mark_content">
+      <p>下列关于矩阵秩的说法正确的是（　）</p>
+    </div>
+    <div class="answerBg clearfix">
+      <span class="num_option fl" data="B">A</span>
+      <div class="fl answer_p">秩等于行数</div>
+    </div>
+    <div class="answerBg clearfix">
+      <span class="num_option fl" data="A">B</span>
+      <div class="fl answer_p">秩不超过行数与列数的较小者</div>
+    </div>
+    <div class="answerBg clearfix">
+      <span class="num_option fl" data="C">C</span>
+      <div class="fl answer_p">秩一定等于列数</div>
+    </div>
+    <div class="answerBg clearfix">
+      <span class="num_option fl" data="D">D</span>
+      <div class="fl answer_p">零矩阵的秩为 1</div>
+    </div>
+  </div>
+
+  <!-- 题 2：完全没有任何题干容器，只有题头 h3 + 一个裸 <p>，图片题干 -->
+  <div class="padBom50 questionLi">
+    <h3 class="mark_name colorDeep">2.<span class="colorShallow">（单选题）</span>
+      <input type="hidden" typeName="单选题" id="question5002" value="5002">
+      <input type="hidden" name="answertype5002" value="0">
+    </h3>
+    <div class="Zy_questionStem">
+      <p>求下图极限值：</p>
+      <p><img src="https://p.ananas.chaoxing.com/star3/origin/q5002.png"></p>
+    </div>
+    <div class="answerBg clearfix"><span class="num_option fl" data="A">A</span><div class="fl answer_p">1</div></div>
+    <div class="answerBg clearfix"><span class="num_option fl" data="C">B</span><div class="fl answer_p">0</div></div>
+    <div class="answerBg clearfix"><span class="num_option fl" data="B">C</span><div class="fl answer_p">∞</div></div>
+    <div class="answerBg clearfix"><span class="num_option fl" data="D">D</span><div class="fl answer_p">不存在</div></div>
+  </div>
+
+  <!-- 题 3：判断题，题干直接放在 h3 之后、无容器 -->
+  <div class="padBom50 questionLi">
+    <h3 class="mark_name colorDeep">3.<span class="colorShallow">（判断题）</span>
+      <input type="hidden" typeName="判断题" id="question5003" value="5003">
+      <input type="hidden" name="answertype5003" value="3">
+    </h3>
+    <div>任意两个同阶方阵的乘积一定可交换。</div>
+    <div class="answerBg clearfix"><span class="num_option fl" data="true">对</span><div class="fl answer_p">正确</div></div>
+    <div class="answerBg clearfix"><span class="num_option fl" data="false">错</span><div class="fl answer_p">错误</div></div>
+  </div>
+
+  <div class="ZyBottom"><span>共 3 题</span></div>
+</form></body></html>
