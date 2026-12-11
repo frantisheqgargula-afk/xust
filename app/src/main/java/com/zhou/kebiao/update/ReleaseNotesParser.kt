@@ -179,7 +179,35 @@ object ReleaseNotesParser {
         s = s.replace(Regex("\\*+"), "")
         s = s.replace(Regex("`+"), "")
         s = s.replace(Regex("(?<=\\s)_{1,2}|_{1,2}(?=\\s)"), "")
+        // 段首的 # 号（万一标题分支没命中，别把 ### 漏给用户看）
+        s = s.replace(Regex("^#{1,6}\\s*"), "")
+        s = s.replace(Regex("\\s#{1,6}\\s"), " ")
+        // 尾部残留的 # 号（如 "标题A ###"）
+        s = s.replace(Regex("\\s*#{1,6}\\s*$"), "")
 
         return s.replace(Regex("\\s+"), " ").trim()
+    }
+
+    /**
+     * 优雅回退：结构化解析拿不到任何分段时，把正文压成**不含任何 Markdown 标记**的纯文本。
+     *
+     * 参考 DPIS 的做法（Markwon 渲染失败则回退净化后的纯文本）：
+     * 无论走哪条路径，用户都不应该看到 `###`、`**`、`|表格|` 这些原始标记。
+     */
+    fun fallbackPlainText(markdown: String, maxChars: Int = 600): String {
+        val text = markdown.lineSequence()
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+            .filterNot { TABLE_ROW.matches(it) || TABLE_SEP.matches(it) || HR.matches(it) }
+            .filterNot { it.startsWith("![") || it.startsWith("<img") }
+            .map { line ->
+                val h = HEADING.find(line)
+                if (h != null) clean(h.groupValues[1]) + "："
+                else clean(BULLET.find(line)?.groupValues?.get(1) ?: line)
+            }
+            .joinToString(" ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+        return if (text.length > maxChars) text.take(maxChars) + "…" else text
     }
 }

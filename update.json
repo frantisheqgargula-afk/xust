@@ -1,12 +1,12 @@
 {
-  "versionCode": 27,
-  "versionName": "2.2.5-1",
-  "tagName": "v2.2.5-1",
-  "apkName": "xust-helper-v2.2.5-1-release.apk",
-  "apkUrl": "https://github.com/frantisheqgargula-afk/xust/releases/download/v2.2.5-1/xust-helper-v2.2.5-1-release.apk",
-  "apkSizeBytes": 19333816,
-  "sha256": "BDF2883600F883A38E9BFCC7F13774329F50C9270CC2AE6E1FBC6A4EAD06FF1A",
-  "htmlUrl": "https://github.com/frantisheqgargula-afk/xust/releases/tag/v2.2.5-1",
-  "publishedAt": "2026-12-11T22:32:00+08:00",
-  "changelog": "本次更新重做了「检查更新」弹窗的展示方式，并修复了更新说明中文乱码的问题。\n\n### 更新说明更清晰\n\n- 按「新增 / 修复 / 改进 / 提示」自动分类，每类用不同颜色标签区分\n- 默认只展示要点，条目较多时可点「展开全部」查看完整列表\n- 自动剔除表格、分隔线、徽章图片等与更新内容无关的部分\n- 自动清理行内代码、加粗、链接等标记，不再出现多余的符号\n\n### 修复\n\n- 修复更新说明中文显示为乱码：读取 GitHub 接口时未指定字符集，导致 UTF-8 被按 ISO-8859-1 解码\n- 修复「已知限制」这类提示文字被误判为「新增」的分类错误\n- 修复说明文字中残留的加粗与代码标记\n\n### 提示\n\n- 本次为纯体验改进，未改动学习通答题与课表功能，覆盖安装不影响已有数据"
+  "versionCode": 28,
+  "versionName": "2.2.5-2",
+  "tagName": "v2.2.5-2",
+  "apkName": "xust-helper-v2.2.5-2-release.apk",
+  "apkUrl": "https://github.com/frantisheqgargula-afk/xust/releases/download/v2.2.5-2/xust-helper-v2.2.5-2-release.apk",
+  "apkSizeBytes": 19333820,
+  "sha256": "428CE7A0581F32A33B37271B9EF7942B42CA828A01BED07CBBE977A71663F18B",
+  "htmlUrl": "https://github.com/frantisheqgargula-afk/xust/releases/tag/v2.2.5-2",
+  "publishedAt": "2026-12-11T23:04:00+08:00",
+  "changelog": "本次更新重做了「检查更新」弹窗，更新说明按新增 / 修复 / 改进 / 提示自动分类，并修复了中文乱码。\n\n### 更新说明更清晰\n\n- 按「新增 / 修复 / 改进 / 提示」自动分类，每类用不同颜色标签区分\n- 顶部汇总各类条数，一眼看出本次改了什么\n- 默认只展示要点，条目较多时可点「展开全部」查看完整列表\n- 自动剔除表格、分隔线、徽章图片等与更新内容无关的部分\n- 自动清理行内代码、加粗、链接等标记，不再出现多余的符号\n\n### 修复\n\n- 修复更新说明中文显示为乱码：读取 GitHub 接口时未指定字符集，导致 UTF-8 被按 ISO-8859-1 解码\n- 修复「已知限制」这类提示文字被误判为「新增」的分类错误\n- 修复说明文字中残留的加粗、代码与标题符号\n- 修复解析失败时仍显示原始标记的问题：现在会回退为干净的纯文本\n\n### 提示\n\n- 本次为纯体验改进，未改动学习通答题与课表功能，覆盖安装不影响已有数据"
 }

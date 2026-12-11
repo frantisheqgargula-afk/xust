@@ -157,6 +157,34 @@ class ReleaseNotesParserTest {
     }
 
     @Test
+    fun `残留井号被清理`() {
+        val c = ReleaseNotesParser.clean("### 更新说明更清晰")
+        assertFalse("不得残留 #: $c", c.contains("#"))
+        assertEquals("更新说明更清晰", c)
+    }
+
+    @Test
+    fun `解析不出结构时回退为无标记纯文本`() {
+        // 模拟"格式超出预期"：只有零散标记，没有可识别标题
+        val weird = "### 标题A ###\n| a | b |\n|---|---|\n- `代码` **粗体** 文字"
+        val plain = ReleaseNotesParser.fallbackPlainText(weird)
+        assertFalse("回退文本不得含 #: $plain", plain.contains("#"))
+        assertFalse("回退文本不得含表格符: $plain", plain.contains("|"))
+        assertFalse("回退文本不得含反引号: $plain", plain.contains("`"))
+        assertFalse("回退文本不得含星号: $plain", plain.contains("*"))
+        assertTrue(plain.contains("标题A"))
+        assertTrue(plain.contains("粗体"))
+    }
+
+    @Test
+    fun `回退文本超长时截断并加省略号`() {
+        val long = "## 标题\n" + (1..200).joinToString("\n") { "- 第 $it 条说明" }
+        val plain = ReleaseNotesParser.fallbackPlainText(long, maxChars = 50)
+        assertTrue(plain.length <= 51)
+        assertTrue(plain.endsWith("…"))
+    }
+
+    @Test
     fun `链接语法被还原为文字`() {
         val cleaned = ReleaseNotesParser.clean("参考 [文档](https://example.com) 说明")
         assertTrue(cleaned.contains("文档"))

@@ -378,6 +378,8 @@ private fun ReleaseNotesView(
     var expanded by remember(raw) { mutableStateOf(false) }
 
     if (parsed.isEmpty) {
+        // 解析不出结构时也不要甩原始 Markdown：退到净化后的纯文本
+        val plain = remember(raw) { ReleaseNotesParser.fallbackPlainText(raw) }
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -385,7 +387,11 @@ private fun ReleaseNotesView(
                 .background(SurfaceMuted)
                 .padding(12.dp),
         ) {
-            Text("包含功能增强与体验优化", style = TextBodySmall, color = InkSecondary)
+            Text(
+                text = plain.ifBlank { "包含功能增强与体验优化" },
+                style = TextBodySmall,
+                color = InkSecondary,
+            )
         }
         return
     }
