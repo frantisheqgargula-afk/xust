@@ -183,7 +183,15 @@ object AppUpdater {
             .build()
         checkHttp.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) return FetchOutcome.HttpError(resp.code)
-            FetchOutcome.Ok(resp.body?.string().orEmpty())
+            /*
+             * 必须显式按 UTF-8 解码。
+             *
+             * 事故修复：原来用 `resp.body?.string()`，它按响应头里的 charset 猜编码，
+             * 而 GitHub API / jsDelivr 返回 UTF-8 JSON 时不带 `charset` 参数，
+             * OkHttp 会退化成 ISO-8859-1，导致更新说明里的中文全变乱码（"鏇存柊" 之类）。
+             */
+            val bytes = resp.body?.bytes() ?: ByteArray(0)
+            FetchOutcome.Ok(String(bytes, Charsets.UTF_8))
         }
     }.getOrElse { err ->
         FetchOutcome.NetworkError(err.message ?: "网络连接失败")

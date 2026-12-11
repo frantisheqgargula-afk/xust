@@ -1,12 +1,12 @@
 {
-  "versionCode": 25,
-  "versionName": "2.2.4-ai-r11",
-  "tagName": "v2.2.4-ai-r11",
-  "apkName": "xust-helper-v2.2.4-ai-r11-release.apk",
-  "apkUrl": "https://github.com/frantisheqgargula-afk/xust/releases/download/v2.2.4-ai-r11/xust-helper-v2.2.4-ai-r11-release.apk",
-  "apkSizeBytes": 19333828,
-  "sha256": "5D1762D2CA2B179CA2884B2FB0B9EB0685468868193AD3CD5072587F00E5DAE4",
-  "htmlUrl": "https://github.com/frantisheqgargula-afk/xust/releases/tag/v2.2.4-ai-r11",
-  "publishedAt": "2026-12-10T19:00:00+08:00",
-  "changelog": "- 新增学习通作业 AI 自动答题（实验）：取题 → 多模态模型求解 → 回填 → 交卷 → 得分 → 错题重做\n- 作业页解析按真实 DOM 结构重写（questionLi / h3 题干 / answerBg / num_option 字母）\n- 答案库以「题型+题干+选项」指纹为键，避免跨题误命中\n- 取图：强制 https 绕开明文拦截、桌面浏览器 UA 规避防盗链、透明底铺白防公式变黑\n- 全自动进度页：逐题显示来源（缓存/AI）、失败原因（HTTP 状态码/异常类型）与置信度\n- 成功率低于 50% 时禁止交卷，避免把链路故障当成答错提交\n- 设置内可配置中转/官方多模态模型（Endpoint / Model / Key，Key 经 Keystore 加密仅存本机）\n- 修复答题页顶栏被状态栏遮挡、按返回键直接退出 App 的问题"
+  "versionCode": 26,
+  "versionName": "2.2.5",
+  "tagName": "v2.2.5",
+  "apkName": "xust-helper-v2.2.5-release.apk",
+  "apkUrl": "https://github.com/frantisheqgargula-afk/xust/releases/download/v2.2.5/xust-helper-v2.2.5-release.apk",
+  "apkSizeBytes": 19333812,
+  "sha256": "B6565707AE1832E0F0BF0F2F5002C00DF1F54EACEFEAC74BCFAA3120B0CADB8D",
+  "htmlUrl": "https://github.com/frantisheqgargula-afk/xust/releases/tag/v2.2.5",
+  "publishedAt": "2026-12-11T22:10:00+08:00",
+  "changelog": "本次更新重做了「检查更新」弹窗的展示方式，并修复了更新说明中文乱码的问题。\n\n### 更新说明更清晰\n- 按「新增 / 修复 / 改进 / 提示」自动分类，每类用不同颜色标签区分\n- 默认只展示要点，条目较多时可点「展开全部」查看完整列表\n- 自动剔除表格、分隔线、徽章图片等无关内容\n- 自动清理行内代码、加粗、链接等 Markdown 标记\n\n### 修复\n- 修复更新说明中文显示为乱码：读取接口时未指定字符集，UTF-8 被按 ISO-8859-1 解码\n- 修复「已知限制」等提示文字被误判为「新增」的分类错误\n\n### 提示\n- 本次为纯体验改进，未改动学习通答题与课表功能，覆盖安装不影响已有数据"
 }

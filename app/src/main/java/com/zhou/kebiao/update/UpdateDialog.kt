@@ -42,6 +42,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.zhou.kebiao.ui.theme.Coral
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.layout.size
+import androidx.compose.animation.animateContentSize
 import com.zhou.kebiao.ui.theme.DividerLine
 import com.zhou.kebiao.ui.theme.ErrorRed
 import com.zhou.kebiao.ui.theme.InkPrimary
@@ -53,6 +58,7 @@ import com.zhou.kebiao.ui.theme.RadiusPanel
 import com.zhou.kebiao.ui.theme.SemanticBlue
 import com.zhou.kebiao.ui.theme.Surface
 import com.zhou.kebiao.ui.theme.SurfaceMuted
+import com.zhou.kebiao.ui.theme.TextBody
 import com.zhou.kebiao.ui.theme.TextBodySmall
 import com.zhou.kebiao.ui.theme.TextCaption
 import com.zhou.kebiao.ui.theme.TextItem
@@ -185,21 +191,11 @@ fun AppUpdateDialog(
                 )
 
                 Spacer(Modifier.height(12.dp))
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 64.dp, max = 210.dp)
-                        .clip(RoundedCornerShape(RadiusCard))
-                        .background(SurfaceMuted)
-                        .verticalScroll(rememberScrollState())
-                        .padding(12.dp),
-                ) {
-                    Text(
-                        text = info.changelog.trim().ifBlank { "包含功能增强与体验优化" },
-                        style = TextBodySmall,
-                        color = InkSecondary,
-                    )
-                }
+                // 结构化展示：分类标签 + 摘要优先 + 详情可展开
+                ReleaseNotesView(
+                    raw = info.changelog,
+                    maxCollapsedHeight = 260.dp,
+                )
 
                 Spacer(Modifier.height(12.dp))
                 // 下载线路切换（国内校园网推荐加速优先，失败也会自动回退直连）
@@ -362,4 +358,157 @@ private fun RouteChoicePill(
             color = if (selected) SemanticBlue else InkSecondary,
         )
     }
+}
+
+/**
+ * 更新说明的结构化展示。
+ *
+ * 设计目标（用户反馈驱动）：
+ *  1. **突出重点**：按「新增 / 修复 / 改进 / 提示」分类，用彩色标签区分，
+ *     不再把一整段 Markdown 糊在文本框里。
+ *  2. **控制篇幅**：默认只展示每类的前若干条并限制高度，超出部分点「展开全部」。
+ *  3. **去噪**：表格、分隔线、徽章图片、行内代码标记在解析阶段已剔除。
+ */
+@Composable
+private fun ReleaseNotesView(
+    raw: String,
+    maxCollapsedHeight: androidx.compose.ui.unit.Dp,
+) {
+    val parsed = remember(raw) { ReleaseNotesParser.parse(raw) }
+    var expanded by remember(raw) { mutableStateOf(false) }
+
+    if (parsed.isEmpty) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(RadiusCard))
+                .background(SurfaceMuted)
+                .padding(12.dp),
+        ) {
+            Text("包含功能增强与体验优化", style = TextBodySmall, color = InkSecondary)
+        }
+        return
+    }
+
+    // 分类汇总：只列出本次真正出现过的类别，避免空标签占位
+    val stats = remember(parsed) {
+        ReleaseNotesParser.Kind.entries.mapNotNull { k ->
+            val n = parsed.sections.sumOf { s -> s.items.count { it.kind == k } }
+            if (n > 0) k to n else null
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(RadiusCard))
+            .background(SurfaceMuted)
+            .padding(12.dp),
+    ) {
+        // ---- 顶部摘要标签 ----
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            stats.forEach { (kind, count) -> KindPill(kind, count) }
+        }
+
+        if (parsed.intro.isNotBlank()) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = parsed.intro,
+                style = TextBodySmall,
+                color = InkSecondary,
+                maxLines = if (expanded) Int.MAX_VALUE else 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+
+        Spacer(Modifier.height(10.dp))
+
+        // ---- 分段列表 ----
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(
+                    if (expanded) Modifier
+                    else Modifier.heightIn(max = maxCollapsedHeight)
+                )
+                .verticalScroll(rememberScrollState())
+                .animateContentSize(),
+        ) {
+            parsed.sections.forEachIndexed { index, section ->
+                if (index > 0) Spacer(Modifier.height(10.dp))
+                Text(
+                    text = section.title,
+                    style = TextItem.copy(fontSize = 13.sp),
+                    color = InkPrimary,
+                )
+                Spacer(Modifier.height(4.dp))
+                section.items.forEach { item ->
+                    Row(modifier = Modifier.padding(vertical = 2.dp)) {
+                        Box(
+                            Modifier
+                                .padding(top = 6.dp)
+                                .size(4.dp)
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(kindColor(item.kind)),
+                        )
+                        Spacer(Modifier.width(7.dp))
+                        Text(
+                            text = item.text,
+                            style = TextCaption.copy(fontSize = 12.sp),
+                            color = InkSecondary,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+            }
+        }
+
+        // ---- 展开/收起 ----
+        val needsToggle = parsed.itemCount > 4 || parsed.sections.size > 1
+        if (needsToggle) {
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = if (expanded) "收起" else "展开全部（共 ${parsed.itemCount} 条）",
+                style = TextCaption.copy(fontWeight = FontWeight.SemiBold),
+                color = SemanticBlue,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable { expanded = !expanded }
+                    .padding(horizontal = 4.dp, vertical = 4.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun KindPill(kind: ReleaseNotesParser.Kind, count: Int) {
+    val color = kindColor(kind)
+    Box(
+        Modifier
+            .clip(RoundedCornerShape(6.dp))
+            .background(color.copy(alpha = 0.14f))
+            .padding(horizontal = 7.dp, vertical = 2.dp),
+    ) {
+        Text(
+            text = "${kindLabel(kind)} $count",
+            style = TextCaption.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold),
+            color = color,
+        )
+    }
+}
+
+private fun kindLabel(kind: ReleaseNotesParser.Kind): String = when (kind) {
+    ReleaseNotesParser.Kind.ADDED -> "新增"
+    ReleaseNotesParser.Kind.FIXED -> "修复"
+    ReleaseNotesParser.Kind.IMPROVED -> "改进"
+    ReleaseNotesParser.Kind.NOTICE -> "提示"
+    ReleaseNotesParser.Kind.OTHER -> "其它"
+}
+
+private fun kindColor(kind: ReleaseNotesParser.Kind): Color = when (kind) {
+    ReleaseNotesParser.Kind.ADDED -> SemanticBlue
+    ReleaseNotesParser.Kind.FIXED -> Coral
+    ReleaseNotesParser.Kind.IMPROVED -> Color(0xFF0D9488)
+    ReleaseNotesParser.Kind.NOTICE -> Color(0xFFB45309)
+    ReleaseNotesParser.Kind.OTHER -> InkTertiary
 }
