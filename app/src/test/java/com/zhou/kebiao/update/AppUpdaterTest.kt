@@ -135,4 +135,56 @@ class AppUpdaterTest {
             AppUpdater.sha256Hex(ByteArray(0)),
         )
     }
+
+    @Test
+    fun `连字符后缀参与版本比较`() {
+        // 事故回归：substringBefore('-') 会把 2.2.5-2 和 2.2.5-1 都截成 2.2.5，
+        // 两个不同版本被判为相等，用户点检查更新永远提示"已是最新"。
+        assertFalse(
+            "2.2.5-2 应比 2.2.5-1 新",
+            !AppUpdater.isNewerRelease(
+                releaseInfo(name = "2.2.5-2", code = 0),
+                0,
+                "2.2.5-1",
+            ),
+        )
+        assertTrue(
+            "2.2.5-1 不应比 2.2.5-2 新",
+            !AppUpdater.isNewerRelease(
+                releaseInfo(name = "2.2.5-1", code = 0),
+                0,
+                "2.2.5-2",
+            ),
+        )
+        // 无后缀的正式版应比带后缀的旧
+        assertTrue(
+            "2.2.5 不应比 2.2.5-1 新",
+            !AppUpdater.isNewerRelease(releaseInfo(name = "2.2.5", code = 0), 0, "2.2.5-1"),
+        )
+    }
+
+    @Test
+    fun `parseSemVer 保留后缀数字`() {
+        assertEquals(listOf(2, 2, 5), AppUpdater.parseSemVer("2.2.5"))
+        assertEquals(listOf(2, 2, 5, 1), AppUpdater.parseSemVer("2.2.5-1"))
+        assertEquals(listOf(2, 2, 5, 2), AppUpdater.parseSemVer("v2.2.5-2"))
+        // r11 这种后缀的序号也要保留
+        assertEquals(listOf(2, 2, 4, 11), AppUpdater.parseSemVer("2.2.4-ai-r11"))
+    }
+
+    @Test
+    fun `纯字母后缀不影响新旧判定`() {
+        // -beta 这类预发布后缀不应被判定为比正式版新
+        assertFalse(
+            "2.2.5-beta 不应比 2.2.5 新",
+            AppUpdater.isNewerRelease(releaseInfo(name = "2.2.5-beta", code = 0), 0, "2.2.5"),
+        )
+    }
+
+    private fun releaseInfo(name: String, code: Int) = AppReleaseInfo(
+        tagName = "v$name",
+        versionName = name,
+        versionCode = code,
+        apkUrl = "https://example.com/app.apk",
+    )
 }

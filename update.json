@@ -1,12 +1,12 @@
 {
-  "versionCode": 28,
-  "versionName": "2.2.5-2",
-  "tagName": "v2.2.5-2",
-  "apkName": "xust-helper-v2.2.5-2-release.apk",
-  "apkUrl": "https://github.com/frantisheqgargula-afk/xust/releases/download/v2.2.5-2/xust-helper-v2.2.5-2-release.apk",
+  "versionCode": 29,
+  "versionName": "2.2.5-3",
+  "tagName": "v2.2.5-3",
+  "apkName": "xust-helper-v2.2.5-3-release.apk",
+  "apkUrl": "https://github.com/frantisheqgargula-afk/xust/releases/download/v2.2.5-3/xust-helper-v2.2.5-3-release.apk",
   "apkSizeBytes": 19333820,
-  "sha256": "428CE7A0581F32A33B37271B9EF7942B42CA828A01BED07CBBE977A71663F18B",
-  "htmlUrl": "https://github.com/frantisheqgargula-afk/xust/releases/tag/v2.2.5-2",
-  "publishedAt": "2026-12-11T23:04:00+08:00",
-  "changelog": "本次更新重做了「检查更新」弹窗，更新说明按新增 / 修复 / 改进 / 提示自动分类，并修复了中文乱码。\n\n### 更新说明更清晰\n\n- 按「新增 / 修复 / 改进 / 提示」自动分类，每类用不同颜色标签区分\n- 顶部汇总各类条数，一眼看出本次改了什么\n- 默认只展示要点，条目较多时可点「展开全部」查看完整列表\n- 自动剔除表格、分隔线、徽章图片等与更新内容无关的部分\n- 自动清理行内代码、加粗、链接等标记，不再出现多余的符号\n\n### 修复\n\n- 修复更新说明中文显示为乱码：读取 GitHub 接口时未指定字符集，导致 UTF-8 被按 ISO-8859-1 解码\n- 修复「已知限制」这类提示文字被误判为「新增」的分类错误\n- 修复说明文字中残留的加粗、代码与标题符号\n- 修复解析失败时仍显示原始标记的问题：现在会回退为干净的纯文本\n\n### 提示\n\n- 本次为纯体验改进，未改动学习通答题与课表功能，覆盖安装不影响已有数据"
+  "sha256": "41DB42997C1849DDA59FF74BDEFE4CC05FA4E39D015F59816B06A3773084E6FC",
+  "htmlUrl": "https://github.com/frantisheqgargula-afk/xust/releases/tag/v2.2.5-3",
+  "publishedAt": "2026-12-11T23:28:00+08:00",
+  "changelog": "versionCode: 29\n\n本次修复了「检查更新」误报\"已是最新\"的问题，并继续完善更新说明的展示。\n\n### 修复\n\n- 修复检查更新时明明有新版本却提示\"已是最新\"：版本比较丢弃了 -1/-2 这类后缀数字，导致 2.2.5-2 与 2.2.5-1 被判为同一版本\n- 修复「已知限制」等提示文字被误判为「新增」的分类错误\n- 修复更新说明中残留的加粗、代码与标题符号\n- 修复解析失败时仍显示原始 Markdown 标记的问题，现在回退为干净纯文本\n\n### 更新说明更清晰\n\n- 按「新增 / 修复 / 改进 / 提示」自动分类，每类用不同颜色标签区分\n- 顶部汇总各类条数，一眼看出本次改了什么\n- 默认只展示要点，条目较多时可点「展开全部」查看完整列表\n- 自动剔除表格、分隔线、徽章图片等与更新内容无关的部分\n\n### 提示\n\n- 本次未改动学习通答题与课表功能，覆盖安装不影响已有数据"
 }

@@ -322,12 +322,39 @@ object AppUpdater {
 
     // ---------------- 纯函数解析与版本比对（便于 JVM 单元测试） ----------------
 
+    /**
+     * 解析版本号为可比较的数字序列。
+     *
+     * ## 事故修复
+     * 原实现 `cleaned.substringBefore('-')` 会把 `2.2.5-2` 和 `2.2.5-1`
+     * 都截成 `2.2.5`，导致两个不同版本被判为相等 —— 用户点检查更新时
+     * 明明有新版却提示"已是最新"。
+     *
+     * 现在把连字符后缀也纳入比较：
+     *  - `2.2.5`      → [2,2,5]
+     *  - `2.2.5-1`    → [2,2,5,1]
+     *  - `2.2.5-2`    → [2,2,5,2]   （比 -1 新）
+     *  - `2.2.4-ai-r11` → [2,2,4,11]（把 r 后面的序号也算进去）
+     * 纯字母后缀（如 `-beta`）不参与，避免把 beta 判得比正式版新。
+     */
     fun parseSemVer(raw: String): List<Int> {
-        val cleaned = raw.trim().removePrefix("v").removePrefix("V")
+        val cleaned = raw.trim().removePrefix("v").removePrefix("V").removePrefix("V")
+        // 主版本：2.2.5
         val core = cleaned.substringBefore('-').substringBefore('+')
-        return core.split('.').mapNotNull { part ->
+        val nums = core.split('.').mapNotNull { part ->
             Regex("""\d+""").find(part)?.value?.toIntOrNull()
+        }.toMutableList()
+
+        // 后缀里的数字：-2 / -ai-r11 等
+        val suffix = cleaned.substringAfter('-', "")
+        if (suffix.isNotBlank()) {
+            val suffixNums = Regex("""\d+""").findAll(suffix).mapNotNull { it.value.toIntOrNull() }.toList()
+            if (suffixNums.isNotEmpty()) {
+                // 保留主版本长度，把后缀数字接在后面
+                nums.addAll(suffixNums)
+            }
         }
+        return nums
     }
 
     fun isNewerRelease(
@@ -338,6 +365,7 @@ object AppUpdater {
         if (remote.versionCode > 0 && currentVersionCode > 0) {
             return remote.versionCode > currentVersionCode
         }
+        // 版本名比较作为兜底（Release 正文未写 versionCode 时走这里）
         val r = parseSemVer(remote.versionName.ifBlank { remote.tagName })
         val c = parseSemVer(currentVersionName)
         if (r.isEmpty() || c.isEmpty()) return false
