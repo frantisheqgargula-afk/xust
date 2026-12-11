@@ -45,22 +45,29 @@ object ReleaseNotesParser {
     /**
      * 对条目做类别判定。
      *
-     * 优先级很重要：先判"提示"再判"新增"。
-     * 否则「已知限制：不支持填空题」会因为含"支持"被误判成"新增"。
+     * 优先级：提示 > 修复 > 改进 > 新增。
+     * 否则「已知限制：不支持填空」会因含"支持"被误判成"新增"。
+     *
+     * 另一个坑：条目里如果只是**描述分类本身**（例如「按「新增 / 修复 / 改进」
+     * 自动分类」），其中的"修复"并不是在说修了 bug。这里先把书名号/引号内的
+     * 内容剔除再判定，避免这类自我指涉误分类。
      */
     fun classify(raw: String): Kind {
-        val s = raw.lowercase()
+        // 去掉「」『』""'' 引号内的内容，它们是标签名而非动作描述
+        val stripped = raw
+            .replace(Regex("「[^」]*」"), " ")
+            .replace(Regex("『[^』]*』"), " ")
+            .replace(Regex("\"[^\"]*\""), " ")
+            .replace(Regex("'[^']*'"), " ")
+        val s = stripped.lowercase()
         return when {
-            // 1) 提示/限制类优先，避免"不支持xxx"被当成"新增支持"
-            listOf("已知", "限制", "注意", "说明：", "警告", "不支持", "暂不", "breaking")
+            listOf("已知", "限制", "注意", "说明：", "警告", "提示", "不支持", "暂不", "breaking")
                 .any { s.contains(it) } -> Kind.NOTICE
-            // 2) 修复
             listOf("修复", "修好", "修正", "解决", "fix", "bug", "崩溃", "crash")
                 .any { s.contains(it) } -> Kind.FIXED
-            // 3) 改进（先于新增，「优化支持」应算改进）
-            listOf("优化", "改进", "提升", "完善", "调整", "重写", "improve", "optimi", "refactor")
+            listOf("优化", "改进", "提升", "完善", "调整", "重写", "更清晰", "更直观", "更流畅", "体验",
+               "improve", "optimi", "refactor")
                 .any { s.contains(it) } -> Kind.IMPROVED
-            // 4) 新增
             listOf("新增", "添加", "支持", "加入", "add ", "new", "feat")
                 .any { s.contains(it) } -> Kind.ADDED
             else -> Kind.OTHER
@@ -120,9 +127,21 @@ object ReleaseNotesParser {
                 headingCount == 0 -> introLines += text
                 isFirstSection && bullet == null -> introLines += text
                 else -> {
-                    // 条目自身关键词优先；若判为 OTHER，用所在段标题兜底
+                    /*
+                     * 归类优先用条目自身关键词；但有两种情况要让段标题说了算：
+                     *  1) 条目判不出类别（OTHER）
+                     *  2) 段标题本身就是明确的类别（如「提示」「修复」），
+                     *     此时条目多为该类的具体列举，即使字面含别类词也应跟随段标题
+                     */
                     val bySelf = classify(text)
-                    val kind = if (bySelf == Kind.OTHER) classify(currentTitle.orEmpty()) else bySelf
+                    val byTitle = classify(currentTitle.orEmpty())
+                    val titleIsStrong = byTitle == Kind.NOTICE || byTitle == Kind.FIXED ||
+                        byTitle == Kind.IMPROVED
+                    val kind = when {
+                        titleIsStrong -> byTitle
+                        bySelf == Kind.OTHER -> byTitle.let { if (it == Kind.OTHER) Kind.IMPROVED else it }
+                        else -> bySelf
+                    }
                     currentItems += Item(text, kind)
                 }
             }
@@ -135,16 +154,32 @@ object ReleaseNotesParser {
         )
     }
 
-    /** 去掉 Markdown 标记：行内代码、加粗、斜体、链接、HTML 标签 */
+    /**
+     * 去掉 Markdown 标记：行内代码、加粗、斜体、链接、HTML 标签。
+     *
+     * 注意顺序与循环：`**` 与反引号可能交替嵌套（例如"不再显示 `**`"），
+     * 单次替换会留下孤立星号，所以这里反复清理直到稳定。
+     */
     fun clean(raw: String): String {
         var s = raw
         s = s.replace(Regex("\\[([^\\]]+)]\\([^)]*\\)"), "$1")   // [文字](链接) → 文字
-        s = s.replace(Regex("`{1,3}"), "")                        // 行内代码/代码块标记
-        s = s.replace(Regex("\\*{1,3}([^*]+)\\*{1,3}"), "$1")     // **粗体** / *斜体*
-        s = s.replace(Regex("_{1,2}([^_]+)_{1,2}"), "$1")
         s = s.replace(Regex("<[^>]+>"), "")                       // HTML 标签
         s = s.replace("&nbsp;", " ").replace("&amp;", "&")
             .replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"")
+
+        // 反复剥离 Markdown 标记，直到不再变化（处理嵌套/交替情况）
+        repeat(4) {
+            val before = s
+            s = s.replace(Regex("`{1,3}"), "")
+            s = s.replace(Regex("\\*{1,3}([^*]+)\\*{1,3}"), "$1")
+            s = s.replace(Regex("_{1,2}([^_]+)_{1,2}"), "$1")
+            if (s == before) return@repeat
+        }
+        // 残留的孤立标记直接删掉，避免出现"和 **"这类残缺文字
+        s = s.replace(Regex("\\*+"), "")
+        s = s.replace(Regex("`+"), "")
+        s = s.replace(Regex("(?<=\\s)_{1,2}|_{1,2}(?=\\s)"), "")
+
         return s.replace(Regex("\\s+"), " ").trim()
     }
 }

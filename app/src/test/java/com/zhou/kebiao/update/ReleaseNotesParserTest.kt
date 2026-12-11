@@ -128,6 +128,35 @@ class ReleaseNotesParserTest {
     }
 
     @Test
+    fun `描述分类本身的文字不被误判`() {
+        // "按「新增/修复/改进」自动分类" 里的"修复"不是动作，只是标签名
+        val k = ReleaseNotesParser.classify("按「新增 / 修复 / 改进 / 提示」自动分类，每类用不同颜色标签区分")
+        assertEquals(ReleaseNotesParser.Kind.OTHER, k)
+    }
+
+    @Test
+    fun `嵌套反引号与星号能清干净`() {
+        // 真实场景：说明里写"不再显示 `**`"，反引号与星号交替
+        val cleaned = ReleaseNotesParser.clean("不再显示 `` ` `` 和 `**`")
+        assertFalse("不得残留星号: $cleaned", cleaned.contains("*"))
+        assertFalse("不得残留反引号: $cleaned", cleaned.contains("`"))
+    }
+
+    @Test
+    fun `提示段下的条目跟随段标题`() {
+        val md = "### 提示\n- 本次为纯体验改进，覆盖安装不影响已有数据"
+        val p = ReleaseNotesParser.parse(md)
+        assertEquals(ReleaseNotesParser.Kind.NOTICE, p.sections[0].items[0].kind)
+    }
+
+    @Test
+    fun `描述性段标题归为改进`() {
+        val md = "### 更新说明更清晰\n- 默认只展示要点，可点展开查看全部"
+        val p = ReleaseNotesParser.parse(md)
+        assertEquals(ReleaseNotesParser.Kind.IMPROVED, p.sections[0].items[0].kind)
+    }
+
+    @Test
     fun `链接语法被还原为文字`() {
         val cleaned = ReleaseNotesParser.clean("参考 [文档](https://example.com) 说明")
         assertTrue(cleaned.contains("文档"))
