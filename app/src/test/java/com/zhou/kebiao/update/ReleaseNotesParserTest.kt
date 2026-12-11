@@ -185,6 +185,26 @@ class ReleaseNotesParserTest {
     }
 
     @Test
+    fun `版本元信息行不展示给用户`() {
+        val md = """
+            versionCode: 29
+            versionName: 2.2.5-3
+
+            ### 修复
+
+            - 修复检查更新误报
+        """.trimIndent()
+        val p = ReleaseNotesParser.parse(md)
+        assertEquals("versionCode 行不应进入正文", "", p.intro)
+        assertTrue(p.sections.isNotEmpty())
+        assertTrue(p.sections[0].items[0].text.contains("误报"))
+        // 回退路径也要过滤
+        val plain = ReleaseNotesParser.fallbackPlainText("versionCode: 29\n纯文本说明")
+        assertFalse("回退文本不得含 versionCode", plain.contains("versionCode"))
+        assertTrue(plain.contains("纯文本说明"))
+    }
+
+    @Test
     fun `链接语法被还原为文字`() {
         val cleaned = ReleaseNotesParser.clean("参考 [文档](https://example.com) 说明")
         assertTrue(cleaned.contains("文档"))

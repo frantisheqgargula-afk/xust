@@ -41,6 +41,11 @@ object ReleaseNotesParser {
     private val TABLE_ROW = Regex("^\\s*\\|.*\\|\\s*$")
     private val TABLE_SEP = Regex("^\\s*\\|?\\s*:?-{2,}.*$")
     private val HR = Regex("^\\s*(?:-{3,}|\\*{3,}|_{3,})\\s*$")
+    /** 元信息行（versionCode/versionName 等），属于机器可读字段，不该展示给用户 */
+    private val META_LINE = Regex(
+        "^\\s*(?:versionCode|versionName|tagName|sha256|apkSizeBytes|publishedAt)\\s*[:：=]",
+        RegexOption.IGNORE_CASE,
+    )
 
     /**
      * 对条目做类别判定。
@@ -104,6 +109,8 @@ object ReleaseNotesParser {
             val trimmed = line.trim()
             if (trimmed.isBlank()) continue
             if (HR.matches(trimmed)) continue
+            // versionCode: 29 这类机器字段不展示
+            if (META_LINE.containsMatchIn(trimmed)) continue
             if (TABLE_SEP.matches(trimmed)) continue
             if (TABLE_ROW.matches(trimmed)) continue
             // 图片/徽章这类内容对"更新了什么"没有信息量
@@ -199,6 +206,7 @@ object ReleaseNotesParser {
             .map { it.trim() }
             .filter { it.isNotBlank() }
             .filterNot { TABLE_ROW.matches(it) || TABLE_SEP.matches(it) || HR.matches(it) }
+            .filterNot { META_LINE.containsMatchIn(it) }
             .filterNot { it.startsWith("![") || it.startsWith("<img") }
             .map { line ->
                 val h = HEADING.find(line)
