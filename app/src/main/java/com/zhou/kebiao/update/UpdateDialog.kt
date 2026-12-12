@@ -449,7 +449,12 @@ private fun ReleaseNotesView(
                 )
                 Spacer(Modifier.height(4.dp))
                 section.items.forEach { item ->
-                    Row(modifier = Modifier.padding(vertical = 2.dp)) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 3.dp),
+                        verticalAlignment = Alignment.Top,
+                    ) {
                         Box(
                             Modifier
                                 .padding(top = 6.dp)
@@ -457,10 +462,10 @@ private fun ReleaseNotesView(
                                 .clip(RoundedCornerShape(2.dp))
                                 .background(kindColor(item.kind)),
                         )
-                        Spacer(Modifier.width(7.dp))
+                        Spacer(Modifier.width(8.dp))
                         Text(
                             text = item.text,
-                            style = TextCaption.copy(fontSize = 12.sp),
+                            style = TextCaption.copy(fontSize = 12.sp, lineHeight = 17.sp),
                             color = InkSecondary,
                             modifier = Modifier.weight(1f),
                         )

@@ -1,12 +1,12 @@
 {
-  "versionCode": 30,
-  "versionName": "2.2.5-4",
-  "tagName": "v2.2.5-4",
-  "apkName": "xust-helper-v2.2.5-4-release.apk",
-  "apkUrl": "https://github.com/frantisheqgargula-afk/xust/releases/download/v2.2.5-4/xust-helper-v2.2.5-4-release.apk",
-  "apkSizeBytes": 19333820,
-  "sha256": "CDE8350929AEE7CA0B2027C46A97E35E72A0F15B31DE23EA4C96BBA0A63DE1CA",
-  "htmlUrl": "https://github.com/frantisheqgargula-afk/xust/releases/tag/v2.2.5-4",
-  "publishedAt": "2026-12-11T23:48:00+08:00",
-  "changelog": "versionCode: 30\n\n本次修复「检查更新」误报\"已是最新\"的问题，并让更新说明只展示有意义的内容。\n\n### 修复\n\n- 修复检查更新时明明有新版本却提示\"已是最新\"：版本比较丢弃了 -1 -2 这类后缀数字，导致 2.2.5-2 与 2.2.5-1 被判为同一版本\n- 修复「已知限制」等提示文字被误判为「新增」的分类错误\n- 修复更新说明中残留的加粗、代码与标题符号\n- 修复解析失败时仍显示原始 Markdown 标记，现在回退为干净纯文本\n- 修复更新说明里混入 versionCode 这类机器字段的问题\n\n### 更新说明更清晰\n\n- 按「新增 / 修复 / 改进 / 提示」自动分类，每类用不同颜色标签区分\n- 顶部汇总各类条数，一眼看出本次改了什么\n- 默认只展示要点，条目较多时可点「展开全部」查看完整列表\n- 自动剔除表格、分隔线、徽章图片等与更新内容无关的部分\n\n### 提示\n\n- 本次未改动学习通答题与课表功能，覆盖安装不影响已有数据"
+  "versionCode": 31,
+  "versionName": "2.2.6",
+  "tagName": "v2.2.6",
+  "apkName": "xust-helper-v2.2.6-release.apk",
+  "apkUrl": "https://github.com/frantisheqgargula-afk/xust/releases/download/v2.2.6/xust-helper-v2.2.6-release.apk",
+  "apkSizeBytes": 19333812,
+  "sha256": "09193DDBAFAFA71B3BABDB3A0EE3A24FE2EE27A056CE6E527A477D630F6DD1C4",
+  "htmlUrl": "https://github.com/frantisheqgargula-afk/xust/releases/tag/v2.2.6",
+  "publishedAt": "2026-12-12T12:25:00+08:00",
+  "changelog": "versionCode: 31\n\n本次重做了液态玻璃材质、修正了配色语义，并建立了项目设计规范。\n\n### 改进\n\n- 液态玻璃补齐真实质感：新增噪点纹理层，可感的颗粒感替代了纯色渐变的塑料感\n- 玻璃高光改为沿边缘内侧的菲涅尔描边，比顶部一条白线更接近真实玻璃折射\n- 玻璃阴影从 10dp 重投影降到 6dp 单层柔和阴影，避免压死通透感\n- 强调色与警示色分离：原先蓝色同时用于可点击与失败了，现在失败改用暖红\n- 文字黑色调整为深石板蓝，纯黑对比过强且与蓝调不协调\n- 页面底色从死灰改为带蓝调浅色，让白色卡片浮起来\n\n### 修复\n\n- 修复错误提示显示为蓝色的问题：coral 原值是蓝色却被用在失败与警告场景\n- 修复深色模式强调色与警示色完全相同的问题\n- 修复更新说明条目间距过挤、行高不足导致的阅读疲劳\n\n### 新增\n\n- 建立 DESIGN.md 设计规范：配色、间距、圆角、玻璃材质、字体、动效写成可执行数值\n- 新增 4pt 间距刻度 Space2 至 Space32 与语义化别名\n- 新增控件尺寸常量 TouchTargetMin 48dp 等\n\n### 提示\n\n- 未改动学习通答题与课表导入，覆盖安装不影响已有数据\n- 间距刻度已定义但未全量替换历史硬编码，后续新增界面优先使用新常量"
 }

@@ -65,6 +65,7 @@ import com.zhou.kebiao.ui.theme.InkSecondary
 import com.zhou.kebiao.ui.theme.InkTertiary
 import com.zhou.kebiao.ui.theme.NavBarSurface
 import com.zhou.kebiao.ui.theme.SemanticBlue
+import com.zhou.kebiao.ui.theme.ShadowSoft
 import com.zhou.kebiao.ui.theme.ShadowStrong
 import com.zhou.kebiao.ui.theme.Surface
 import com.zhou.kebiao.ui.theme.SurfaceMuted
@@ -152,15 +153,12 @@ fun LiquidGlassBottomBar(
 ) {
     if (items.isEmpty()) return
     val isDark = ActivePalette.isDark
-    val glassBase = NavBarSurface.copy(alpha = if (isDark) 0.82f else 0.80f)
-    val topSheen = Color.White.copy(alpha = if (isDark) 0.14f else 0.56f)
-    val bottomTint = SemanticBlue.copy(alpha = if (isDark) 0.12f else 0.08f)
-    val rimTop = Color.White.copy(alpha = if (isDark) 0.28f else 0.88f)
-    val rimBottom = SemanticBlue.copy(alpha = if (isDark) 0.22f else 0.18f)
-    val dropletTop = CoralSoft.copy(alpha = if (isDark) 0.88f else 0.92f)
-    val dropletBottom = SemanticBlue.copy(alpha = if (isDark) 0.24f else 0.14f)
-    val dropletRimTop = Color.White.copy(alpha = if (isDark) 0.24f else 0.80f)
-    val dropletRimBottom = SemanticBlue.copy(alpha = if (isDark) 0.28f else 0.18f)
+    // 底色更透：玻璃的通透感来自"能看到背后"，而不是靠不透明度堆出来
+    val glassBase = NavBarSurface.copy(alpha = if (isDark) 0.72f else 0.78f)
+    val dropletTop = CoralSoft.copy(alpha = if (isDark) 0.92f else 0.96f)
+    val dropletBottom = SemanticBlue.copy(alpha = if (isDark) 0.20f else 0.10f)
+    val dropletRimTop = Color.White.copy(alpha = if (isDark) 0.26f else 0.88f)
+    val dropletRimBottom = SemanticBlue.copy(alpha = if (isDark) 0.24f else 0.14f)
 
     val safeIndex = selectedIndex.coerceIn(0, items.lastIndex)
     val animatedPosState = animateFloatAsState(
@@ -179,22 +177,24 @@ fun LiquidGlassBottomBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(64.dp)
+                // 单层柔和环境阴影：玻璃靠边缘折射定义体积，重投影会压死通透感
                 .shadow(
-                    elevation = 10.dp,
+                    elevation = 6.dp,
                     shape = CapsuleShape,
-                    ambientColor = ShadowStrong,
-                    spotColor = SemanticBlue.copy(alpha = if (isDark) 0.26f else 0.16f),
+                    ambientColor = ShadowSoft,
+                    spotColor = ShadowSoft,
                 )
                 .clip(CapsuleShape)
-                .background(glassBase)
                 .drawBehind {
-                    drawRect(
-                        brush = Brush.verticalGradient(
-                            0.0f to topSheen,
-                            0.45f to Color.Transparent,
-                            1.0f to bottomTint,
-                        )
+                    // 统一的玻璃材质：底色 + 顶光 + 底反射 + 噪点 + 菲涅尔边缘
+                    drawGlassSurface(
+                        baseColor = glassBase,
+                        isDark = isDark,
+                        baseAlpha = 1f,
+                        cornerRadius = CapsuleCorner.toPx(),
                     )
+
+                    // 液滴指示器（在玻璃之上、内容之下）
                     val pos = animatedPosState.value
                     val count = items.size
                     val padH = 6.dp.toPx()
@@ -226,30 +226,6 @@ fun LiquidGlassBottomBar(
                         size = Size(pillW, pillH),
                         cornerRadius = radius,
                         style = Stroke(width = 0.8.dp.toPx()),
-                    )
-                }
-                .drawWithContent {
-                    drawContent()
-                    val r = CapsuleCorner.toPx()
-                    val strokeW = 1.2.dp.toPx()
-                    drawRoundRect(
-                        brush = Brush.verticalGradient(
-                            0.0f to rimTop,
-                            0.55f to rimTop.copy(alpha = rimTop.alpha * 0.25f),
-                            1.0f to rimBottom,
-                        ),
-                        cornerRadius = CornerRadius(r, r),
-                        style = Stroke(width = strokeW),
-                    )
-                    drawLine(
-                        brush = Brush.horizontalGradient(
-                            0.08f to Color.Transparent,
-                            0.5f to Color.White.copy(alpha = if (isDark) 0.20f else 0.65f),
-                            0.92f to Color.Transparent,
-                        ),
-                        start = Offset(r * 0.6f, 1.5.dp.toPx()),
-                        end = Offset(size.width - r * 0.6f, 1.5.dp.toPx()),
-                        strokeWidth = 1.dp.toPx(),
                     )
                 }
                 .padding(horizontal = 6.dp, vertical = 5.dp),
@@ -335,9 +311,9 @@ fun LiquidSegmentedBar(
     val pillHeight = if (compact) 31.dp else 36.dp
     val safeIndex = selectedIndex.coerceIn(0, items.lastIndex)
 
-    val pillFill = Surface.copy(alpha = if (isDark) 0.95f else 0.97f)
-    val pillRimTop = Color.White.copy(alpha = if (isDark) 0.16f else 0.85f)
-    val pillRimBottom = DividerLine.copy(alpha = 0.6f)
+    val pillFill = Surface.copy(alpha = if (isDark) 0.98f else 1f)
+    val pillRimTop = Color.White.copy(alpha = if (isDark) 0.18f else 0.9f)
+    val pillRimBottom = DividerLine.copy(alpha = 0.55f)
 
     val animatedPosState = animateFloatAsState(
         targetValue = safeIndex.toFloat(),
@@ -349,9 +325,14 @@ fun LiquidSegmentedBar(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(outerRadius))
-            .background(SurfaceMuted.copy(alpha = if (isDark) 0.85f else 0.92f))
-            .border(0.8.dp, DividerLine.copy(alpha = 0.85f), RoundedCornerShape(outerRadius))
             .drawBehind {
+                // 分段条本身也是玻璃：底色 + 噪点 + 菲涅尔边缘，与底栏同一套材质
+                drawGlassSurface(
+                    baseColor = SurfaceMuted.copy(alpha = if (isDark) 0.72f else 0.80f),
+                    isDark = isDark,
+                    baseAlpha = 1f,
+                    cornerRadius = outerRadius.toPx(),
+                )
                 val pad = 3.dp.toPx()
                 val slotWidth = (size.width - pad * 2f) / items.size
                 val pos = animatedPosState.value
@@ -364,6 +345,14 @@ fun LiquidSegmentedBar(
                     topLeft = Offset(x, pad),
                     size = Size(slotWidth, h),
                     cornerRadius = r,
+                )
+                // 选中块的柔和投影（单层，不用重阴影）
+                drawRoundRect(
+                    color = Color.Black.copy(alpha = if (isDark) 0.18f else 0.05f),
+                    topLeft = Offset(x, pad + 1.dp.toPx()),
+                    size = Size(slotWidth, h),
+                    cornerRadius = r,
+                    style = Stroke(width = 0.5.dp.toPx()),
                 )
                 drawRoundRect(
                     brush = Brush.verticalGradient(
