@@ -1,4 +1,4 @@
-package com.zhou.kebiao.ui.settings
+﻿package com.zhou.kebiao.ui.settings
 
 import android.Manifest
 import android.content.Intent
@@ -43,6 +43,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -57,10 +58,13 @@ import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.zhou.kebiao.data.AppBackupManager
+import com.zhou.kebiao.data.AutoBackup
+import com.zhou.kebiao.data.CrashGuard
 import com.zhou.kebiao.notify.AutoMuteManager
 import com.zhou.kebiao.ui.AppState
 import com.zhou.kebiao.ui.UiPrefs
 import com.zhou.kebiao.ui.components.LiquidSegmentedBar
+import com.zhou.kebiao.ui.components.describeError
 import com.zhou.kebiao.ui.components.LocalBottomBarClearance
 import com.zhou.kebiao.ui.components.bouncyClick
 import com.zhou.kebiao.ui.theme.AppThemeStyle
@@ -108,6 +112,8 @@ fun SettingsScreen(
     var checkingUpdate by remember { mutableStateOf(false) }
     // 液态玻璃引擎切换后需要重建 Activity 才能重新挂载 GLSurfaceView 层
     var restartForGlassChange by remember { mutableStateOf(false) }
+    // G：设置搜索查询词
+    var settingQuery by rememberSaveable { mutableStateOf("") }
     val scope = rememberCoroutineScope()
 
     val context = LocalContext.current
@@ -143,7 +149,7 @@ fun SettingsScreen(
                 res.onSuccess {
                     Toast.makeText(context, "已导出全量备份（${it.files.size} 项数据）", Toast.LENGTH_LONG).show()
                 }.onFailure {
-                    Toast.makeText(context, "导出失败：${it.message ?: "请重试"}", Toast.LENGTH_LONG).show()
+                    Toast.makeText(context, "导出失败：" + describeError(it), Toast.LENGTH_LONG).show()
                 }
             }
         }
@@ -154,6 +160,8 @@ fun SettingsScreen(
     ) { uri ->
         if (uri != null) {
             scope.launch {
+                // B-2：恢复会覆盖当前全部数据，先自动快照，给用户一条退路
+                withContext(Dispatchers.IO) { AutoBackup(context).snapshot("恢复前") }
                 val res = withContext(Dispatchers.IO) { AppBackupManager.importFromUri(context, uri) }
                 res.onSuccess { summary ->
                     state.reloadAllAfterRestore()
@@ -163,7 +171,7 @@ fun SettingsScreen(
                         Toast.LENGTH_LONG,
                     ).show()
                 }.onFailure {
-                    Toast.makeText(context, "恢复失败：${it.message ?: "文件格式无效"}", Toast.LENGTH_LONG).show()
+                    Toast.makeText(context, "恢复失败：" + describeError(it), Toast.LENGTH_LONG).show()
                 }
             }
         }
@@ -184,6 +192,13 @@ fun SettingsScreen(
             modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 2.dp),
         )
 
+        // G：搜索框。查询词通过 CompositionLocal 下传，SettingRow 自行决定是否渲染。
+        SettingSearchBar(
+            query = settingQuery,
+            onQueryChange = { settingQuery = it },
+        )
+
+        androidx.compose.runtime.CompositionLocalProvider(LocalSettingQuery provides settingQuery) {
         SettingGroup("外观与主题") {
             Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp)) {
                 Text("配色主题", style = TextItem, color = InkPrimary)
@@ -570,12 +585,64 @@ fun SettingsScreen(
                 val stamp = LocalDate.now().format(DateTimeFormatter.BASIC_ISO_DATE)
                 backupExporter.launch("xust-helper-backup-$stamp.json")
             }
-            SettingRow("从备份文件恢复", "从旧版升级或换机一键迁移数据", editable = true, last = true) {
+            SettingRow("从备份文件恢复", "从旧版升级或换机一键迁移数据", editable = true) {
                 backupImporter.launch(arrayOf("application/json", "*/*"))
+            }
+            // B-2：自动备份。同步/恢复/导入前会自动快照，保留最近 3 份。
+            val autoSnaps = remember { AutoBackup(context).list() }
+            SettingRow(
+                label = "自动备份",
+                value = if (autoSnaps.isEmpty()) "暂无（同步或恢复前会自动生成）"
+                else "最近 ${autoSnaps.size} 份 · 最新 ${autoSnaps.first().name.take(13)}",
+                editable = autoSnaps.isNotEmpty(),
+                last = true,
+            ) {
+                if (autoSnaps.isEmpty()) return@SettingRow
+                // 直接用最早一份（最接近"没出错之前"）回滚
+                scope.launch {
+                    val target = autoSnaps.first()
+                    val ok = withContext(Dispatchers.IO) {
+                        AutoBackup(context).snapshot("回滚前").let {
+                            AutoBackup(context).restore(target)
+                        }
+                    }
+                    ok.onSuccess {
+                        state.reloadAllAfterRestore()
+                        Toast.makeText(context, "已回滚到 ${target.name.take(13)}", Toast.LENGTH_LONG).show()
+                    }.onFailure {
+                        Toast.makeText(context, "回滚失败：" + describeError(it), Toast.LENGTH_LONG).show()
+                    }
+                }
             }
         }
 
         SettingGroup("关于") {
+            // I：崩溃日志。只存本机，用户可自行决定是否导出给开发者。
+            val crashLogs = remember { CrashGuard.listAll(context) }
+            SettingRow(
+                label = "崩溃日志",
+                value = if (crashLogs.isEmpty()) "暂无记录（应用运行正常）"
+                else "最近 ${crashLogs.size} 次 · ${crashLogs.first().name.removeSuffix(".txt")}",
+                editable = crashLogs.isNotEmpty(),
+                last = crashLogs.isEmpty(),
+            ) {
+                if (crashLogs.isEmpty()) return@SettingRow
+                scope.launch {
+                    val text = withContext(Dispatchers.IO) {
+                        crashLogs.take(3).joinToString("\n\n---\n\n") { it.readText(Charsets.UTF_8) }
+                    }
+                    val share = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(android.content.Intent.EXTRA_SUBJECT, "西科助手崩溃日志")
+                        putExtra(android.content.Intent.EXTRA_TEXT, text)
+                    }
+                    runCatching {
+                        context.startActivity(
+                            android.content.Intent.createChooser(share, "导出崩溃日志"),
+                        )
+                    }
+                }
+            }
             SettingRow(
                 label = "检查软件更新",
                 value = if (checkingUpdate) "正在检查…" else "当前 v$currentVersionName",
@@ -685,6 +752,7 @@ fun SettingsScreen(
             },
         )
     }
+        }  // CompositionLocalProvider(LocalSettingQuery)
 
     // 切换到 GL 折射需要重建 Activity 才能重新挂载 GLSurfaceView 层
     if (restartForGlassChange) {
@@ -776,6 +844,49 @@ const val KEY_GLASS_GL = "glass_gl_refraction"
 
 private enum class SettingField { SEMESTER_NAME, FIRST_MONDAY, TOTAL_WEEKS, WEBVPN_URL }
 
+/**
+ * G：设置搜索的查询词。
+ *
+ * 用 CompositionLocal 向下传，避免给 9 个 SettingGroup 的每个 SettingRow 都加参数。
+ * SettingRow 内部读取它决定是否渲染自己。
+ */
+val LocalSettingQuery = androidx.compose.runtime.compositionLocalOf { "" }
+
+/**
+ * G：设置搜索栏。
+ *
+ * 用 OutlinedTextField，和弦式输入，实时过滤（不需要点"搜索"）。
+ */
+@Composable
+private fun SettingSearchBar(
+    query: String,
+    onQueryChange: (String) -> Unit,
+) {
+    androidx.compose.material3.OutlinedTextField(
+        value = query,
+        onValueChange = onQueryChange,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        singleLine = true,
+        placeholder = { Text("搜索设置项…", style = TextCaption, color = InkTertiary) },
+        textStyle = TextBodySmall,
+        shape = RoundedCornerShape(RadiusCard),
+        trailingIcon = {
+            if (query.isNotBlank()) {
+                Text(
+                    "×",
+                    style = TextItem,
+                    color = InkTertiary,
+                    modifier = Modifier
+                        .bouncyClick(onClick = { onQueryChange("") })
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                )
+            }
+        },
+    )
+}
+
 @Composable
 private fun SettingGroup(title: String, content: @Composable ColumnScope.() -> Unit) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp)) {
@@ -816,6 +927,22 @@ private fun SettingRow(
     last: Boolean = false,
     onClick: () -> Unit,
 ) {
+    /*
+     * G：设置搜索。
+     *
+     * 不重构 SettingGroup 结构（它接收任意 @Composable 内容，无法逐行过滤），
+     * 改为在 SettingRow 内部读取全局查询词：
+     *  - 查询词非空且本行不匹配 → 整行不渲染（返回空 Column）
+     *  - 匹配则正常渲染，并高亮标题中的命中片段
+     * 这样搜索是"纯附加"能力，不影响现有 9 组的布局代码。
+     */
+    val query = LocalSettingQuery.current
+    if (query.isNotBlank()) {
+        val hit = label.contains(query, ignoreCase = true) ||
+            value.contains(query, ignoreCase = true)
+        if (!hit) return
+    }
+
     Row(
         modifier = Modifier
             .fillMaxWidth()

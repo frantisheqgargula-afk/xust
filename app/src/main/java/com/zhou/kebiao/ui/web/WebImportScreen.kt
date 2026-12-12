@@ -13,6 +13,7 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
+import com.zhou.kebiao.data.SyncStamp
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -240,6 +241,8 @@ fun WebImportScreen(
                                     )
                                     if (reject == null) {
                                         summaryParts += "课表 ${kbRes.courses.size} 门"
+                                        // E：记录同步时间，供各页显示"上次同步"
+                                        SyncStamp.mark(context, SyncStamp.KEY_TIMETABLE)
                                     } else {
                                         warningParts += "课表：$reject"
                                     }
@@ -253,6 +256,7 @@ fun WebImportScreen(
                                 is GradeParseResult.Success -> {
                                     state.replaceGrades(cjRes.items)
                                     summaryParts += "成绩 ${cjRes.items.size} 条"
+            SyncStamp.mark(context, SyncStamp.KEY_GRADES)
                                 }
                                 is GradeParseResult.Failure -> warningParts += "成绩：${cjRes.reason}"
                             }
@@ -263,6 +267,7 @@ fun WebImportScreen(
                                 is ExamParseResult.Success -> {
                                     state.replaceSyncedExams(ksRes.items)
                                     summaryParts += "考试 ${ksRes.items.size} 场"
+            SyncStamp.mark(context, SyncStamp.KEY_EXAMS)
                                 }
                                 is ExamParseResult.Failure -> warningParts += "考试：${ksRes.reason}"
                             }

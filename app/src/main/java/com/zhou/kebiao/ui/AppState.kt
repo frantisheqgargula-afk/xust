@@ -1,4 +1,4 @@
-package com.zhou.kebiao.ui
+﻿package com.zhou.kebiao.ui
 
 import android.content.Context
 import android.graphics.Bitmap
@@ -20,6 +20,7 @@ import com.zhou.kebiao.life.parcel.ParcelStore
 import com.zhou.kebiao.data.ExamItem
 import com.zhou.kebiao.data.ExamSchedule
 import com.zhou.kebiao.data.ExamStore
+import com.zhou.kebiao.data.LoadResult
 import com.zhou.kebiao.data.GradeBook
 import com.zhou.kebiao.data.GradeItem
 import com.zhou.kebiao.data.GradeStore
@@ -66,6 +67,24 @@ data class WorkFlowState(
     val autoMode: Boolean = false,
 )
 
+/**
+ * 数据损坏提示。
+ *
+ * 出现在字段解析失败、且原文件已保留为 `.corrupted-时间.json` 时。
+ * 这类事故必须显式告知用户 —— 校园工具最怕的是一学期数据"悄悄消失"。
+ *
+ * @param label      哪个数据（"课表" / "成绩" …）
+ * @param backupPath 备份文件绝对路径，便于用户手动找回
+ * @param reason     解析失败原因
+ */
+data class CorruptionNotice(
+    val label: String,
+    val backupPath: String,
+    val reason: String,
+) {
+    val hasBackup: Boolean get() = backupPath.isNotBlank()
+}
+
 class AppState(
     private val context: Context,
     private val store: TimetableStore,
@@ -76,17 +95,81 @@ class AppState(
     private val creditPlanStore: CreditPlanStore = CreditPlanStore(File(context.filesDir, "credit_plan.json")),
     private val emptyRoomStore: EmptyRoomStore = EmptyRoomStore(File(context.filesDir, "empty_rooms.json")),
 ) {
-    var timetable by mutableStateOf((store.load() ?: defaultTimetable()).normalized())
+    /**
+     * 课表。初始为默认值，真实数据在 [hydrate] 里异步载入后回填。
+     *
+     * 为什么不在构造函数同步 load：`AppState` 由 `remember{}` 在主线程创建，
+     * 原先要连续同步读 8 个 JSON 文件（课表/成绩/考试/学习通/取件/学分/空教室 + 偏好），
+     * 冷启动首帧被磁盘 IO + JSON 解析阻塞。现在改成先给默认值，IO 线程载入后回填。
+     */
+    var timetable by mutableStateOf(defaultTimetable().normalized())
         private set
 
-    var gradeBook by mutableStateOf(gradeStore.load())
+    var gradeBook by mutableStateOf(GradeBook())
         private set
 
-    var examSchedule by mutableStateOf(examStore.load())
+    var examSchedule by mutableStateOf(ExamSchedule())
         private set
 
-    var chaoxingState by mutableStateOf(chaoxingStore.load())
+    var chaoxingState by mutableStateOf(ChaoxingSavedState())
         private set
+
+    var parcelState by mutableStateOf(ParcelSavedState())
+        private set
+
+    var creditPlan by mutableStateOf(CreditPlanConfig())
+        private set
+
+    var emptyRoomCache by mutableStateOf(EmptyRoomCache())
+        private set
+
+    /** 是否已完成首次数据载入。UI 可用它避免在数据到位前展示"空态"。 */
+    var hydrated by mutableStateOf(false)
+        private set
+
+    /**
+     * 损坏数据的提示事件（一次性消费）。
+     *
+     * 出现在这里而不是直接 Toast：损坏是需要用户重视的事故
+     * （课表文件解析失败 → 已保留备份），必须由 UI 用显式弹窗告知。
+     */
+    var corruptionNotice by mutableStateOf<CorruptionNotice?>(null)
+        private set
+
+    fun dismissCorruptionNotice() {
+        corruptionNotice = null
+    }
+
+    /**
+     * 异步载入全部持久化数据。应在 `LaunchedEffect` 里以 `Dispatchers.IO` 调用一次。
+     *
+     * 每个 store 独立处理：一个文件损坏不影响其它文件的载入。
+     */
+    suspend fun hydrate() = withContext(Dispatchers.IO) {
+        // ---- 课表（最重要，损坏要提示）----
+        when (val r = store.loadResult()) {
+            is LoadResult.Loaded -> timetable = r.value.normalized()
+            LoadResult.Missing -> Unit // 正常首启，保持默认
+            is LoadResult.Corrupted -> {
+                timetable = defaultTimetable().normalized()
+                corruptionNotice = CorruptionNotice(
+                    label = "课表",
+                    backupPath = r.backup?.absolutePath.orEmpty(),
+                    reason = r.reason,
+                )
+            }
+        }
+
+        // ---- 其余数据：损坏时静默回退（这些可从服务器重新同步，风险较低）----
+        gradeBook = runCatching { gradeStore.load() }.getOrDefault(GradeBook())
+        examSchedule = runCatching { examStore.load() }.getOrDefault(ExamSchedule())
+        chaoxingState = runCatching { chaoxingStore.load() }.getOrDefault(ChaoxingSavedState())
+        parcelState = runCatching { parcelStore.load() }.getOrDefault(ParcelSavedState())
+        creditPlan = runCatching { creditPlanStore.load() }.getOrDefault(CreditPlanConfig())
+        emptyRoomCache = runCatching { emptyRoomStore.load() }.getOrDefault(EmptyRoomCache())
+
+        hydrated = true
+    }
 
     /**
      * 作业答题会话：非 null 时由 AppRoot 以**全屏覆盖层**渲染。
@@ -109,15 +192,6 @@ class AppState(
     fun closeWorkFlow() {
         workFlow = null
     }
-
-    var parcelState by mutableStateOf(parcelStore.load())
-        private set
-
-    var creditPlan by mutableStateOf(creditPlanStore.load())
-        private set
-
-    var emptyRoomCache by mutableStateOf(emptyRoomStore.load())
-        private set
 
     private val prefs = UiPrefs(context)
 

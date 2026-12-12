@@ -50,6 +50,7 @@ import com.zhou.kebiao.chaoxing.ChaoxingAiSettingsDialog
 import com.zhou.kebiao.chaoxing.ChaoxingAiSettings
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -60,6 +61,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
+import com.zhou.kebiao.data.AutoBackup
+import com.zhou.kebiao.ui.components.NoticeTone
+import com.zhou.kebiao.ui.components.InlineNotice
+import com.zhou.kebiao.data.rememberOnlineState
 import com.zhou.kebiao.data.TimetableStore
 import com.zhou.kebiao.life.LIFE_TAB_PARCEL
 import com.zhou.kebiao.life.LIFE_TAB_QUZHI
@@ -81,6 +86,9 @@ import com.zhou.kebiao.ui.settings.SettingsScreen
 import com.zhou.kebiao.ui.theme.Canvas
 import com.zhou.kebiao.ui.theme.Coral
 import com.zhou.kebiao.ui.theme.InkSecondary
+import com.zhou.kebiao.ui.theme.TextCaption
+import com.zhou.kebiao.ui.theme.InkTertiary
+import com.zhou.kebiao.ui.theme.InkPrimary
 import com.zhou.kebiao.ui.theme.RadiusPanel
 import com.zhou.kebiao.ui.theme.SemanticBlue
 import com.zhou.kebiao.ui.theme.TextBodySmall
@@ -130,7 +138,22 @@ fun AppRoot(
         val app = context.applicationContext
         AppState(app, TimetableStore(File(app.filesDir, "timetable.json")))
     }
+    // A-1：数据异步载入。AppState 构造只给默认值，真实数据在 IO 线程回填，
+    // 避免冷启动首帧被 8 个 JSON 的同步磁盘读阻塞。
+    LaunchedEffect(appState) {
+        if (!appState.hydrated) {
+            appState.hydrate()
+        }
+    }
+    // A-2：跨 tab 保存 UI 状态（滚动位置、子标签、展开态）。
+    // 必须在 AnimatedContent 外层创建，否则切换时随子树一起销毁。
+    val saveableStateHolder = rememberSaveableStateHolder()
     val scope = rememberCoroutineScope()
+    // D-1：网络状态。断网时顶部显示持久细条，避免用户等 15-22 秒超时
+    val onlineState = rememberOnlineState()
+    val online by onlineState
+    // F-1：通知权限只自动请求一次，且在有课表之后（情境化）
+    var notificationAsked by rememberSaveable { mutableStateOf(false) }
     var tab by rememberSaveable { mutableIntStateOf(requestedTab) }
     var academicSubTab by rememberSaveable { mutableIntStateOf(requestedAcademicSubTab) }
     var lifeSubTab by rememberSaveable { mutableIntStateOf(requestedLifeSubTab) }
@@ -180,27 +203,38 @@ fun AppRoot(
 
     fun openSync(targets: Set<SyncTarget>) {
         syncTargets = targets
+        // B-2：覆盖类操作前自动快照。教务同步会整批替换课表/成绩/考试，
+        // 万一同步结果异常（例如教务返回空数据），用户还能回到同步前。
+        // 快照在 IO 线程做，失败不阻断同步（见 AutoBackup.snapshot 已内部 catch）。
+        scope.launch {
+            withContext(Dispatchers.IO) {
+                AutoBackup(context.applicationContext).snapshot("同步前")
+            }
+        }
         showWebSync = true
     }
 
     val notificationPermission = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
+        // 拒绝后不要静默关掉提醒；只是保持提醒关闭状态，设置页会有横幅提示可重新开启
         if (!granted) appState.setClassReminder(false)
     }
     LaunchedEffect(Unit) {
         withContext(Dispatchers.IO) {
             WidgetRefresher.refreshAll(context.applicationContext)
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            appState.classReminderEnabled &&
-            ContextCompat.checkSelfPermission(
-                context, Manifest.permission.POST_NOTIFICATIONS
-            ) != PackageManager.PERMISSION_GRANTED
-        ) {
-            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
-        }
-        // 启动 2.5 秒后低频静默检查更新（每 12 小时最多检查一次，避免拖慢冷启动）
+        /*
+         * F-1：通知权限改为**情境化请求**。
+         *
+         * 旧实现在冷启动立刻弹 POST_NOTIFICATIONS —— 用户还没看到任何价值
+         * 就被要权限，拒绝率高，而且拒绝后 `setClassReminder(false)` 会悄悄关掉提醒，
+         * 用户完全不知道发生了什么。
+         *
+         * 现在拆成两段：
+         *  1. 首次启动**不请求**，直接去这里做静默准备（刷新小组件、检查更新）
+         *  2. 等用户真的有了课表（导入/同步成功）再请求 —— 见下方 LaunchedEffect
+         */
         delay(2500L)
         val nowMs = System.currentTimeMillis()
         if (nowMs - updatePrefs.lastUpdateCheckMs >= 12L * 3600L * 1000L) {
@@ -212,6 +246,30 @@ fun AppRoot(
                 pendingUpdate = res.info
             }
         }
+    }
+
+    /*
+     * F-1：有课表 + 提醒开着 + 还没授权 → 在“用户已经看到价值”时请求权限。
+     *
+     * 触发时机：首次导入/同步课表后。此时用户刚看到课表，能理解
+     * “上课提醒”为什么要通知权限，接受度最高。
+     * 用 hasAskedNotification 标记确保只自动弹一次，避免反复打扰。
+     */
+    LaunchedEffect(appState.timetable.courses.size, appState.classReminderEnabled) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return@LaunchedEffect
+        if (appState.timetable.courses.isEmpty()) return@LaunchedEffect
+        if (!appState.classReminderEnabled) return@LaunchedEffect
+        if (notificationAsked) return@LaunchedEffect
+        val granted = ContextCompat.checkSelfPermission(
+            context, Manifest.permission.POST_NOTIFICATIONS
+        ) == PackageManager.PERMISSION_GRANTED
+        if (granted) {
+            notificationAsked = true
+            return@LaunchedEffect
+        }
+        // 有课表了才请求：这是"情境化"的关键
+        notificationAsked = true
+        notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
 
     LaunchedEffect(appState.timetable, appState.classReminderEnabled) {
@@ -259,13 +317,34 @@ fun AppRoot(
     ) { inner ->
         Box(Modifier.fillMaxSize().padding(inner)) {
             CompositionLocalProvider(LocalBottomBarClearance provides 96.dp) {
-                AnimatedContent(
+                Column(Modifier.fillMaxSize()) {
+                    // D-1：断网时顶部持久细条。之前的实现没有任何网络感知，
+                    // 用户点同步后要等 15-22 秒超时才收到错误。
+                    if (!online) {
+                        InlineNotice(
+                            text = "当前无网络 · 同步与刷新不可用",
+                            tone = NoticeTone.Warning,
+                        )
+                    }
+                    Box(Modifier.fillMaxSize().weight(1f)) {
+                        AnimatedContent(
                     targetState = tab,
                     transitionSpec = { liquidTabTransitionSpec(targetState > initialState) },
                     label = "main_tab",
                     modifier = Modifier.fillMaxSize(),
                 ) { activeTab ->
-                    when (activeTab) {
+                    /**
+                     * A-2：用 [SaveableStateHolder] 保存每个 tab 的 UI 状态。
+                     *
+                     * `AnimatedContent` 在切 tab 时会销毁旧的 composable，
+                     * 其中的 `rememberScrollState()` / `rememberSaveable` 随之丢失 ——
+                     * 表现为"切走再切回来，列表滚回顶部、展开态重置"。
+                     *
+                     * `saveableStateHolder.SaveableStateProvider(key)` 会按 key 保存并恢复
+                     * 子树里的所有可保存状态，比逐个改 `rememberSaveable` 更彻底。
+                     */
+                    saveableStateHolder.SaveableStateProvider(activeTab) {
+                        when (activeTab) {
                         TAB_TODAY -> TodayScreen(
                             state = appState,
                             onRequestSync = { openSync(SyncTarget.entries.toSet()) },
@@ -303,8 +382,11 @@ fun AppRoot(
                             onRequestSyncAll = { openSync(SyncTarget.entries.toSet()) },
                             onUpdateAvailable = { pendingUpdate = it },
                         )
+                        }
+                    }
                     }
                 }
+            }
             }
 
             // 悬浮玻璃栏下方的柔和背景渐隐，提升文字叠加可读性
@@ -446,6 +528,47 @@ fun AppRoot(
             text = { Text(reason) },
             confirmButton = {
                 TextButton(onClick = { appState.dismissImportError() }) { Text("知道了") }
+            },
+        )
+    }
+
+    // B-1：数据损坏提示。
+    // 旧实现会把损坏的 JSON 静默当成"首次启动"，用户看到空课表却毫无提示。
+    // 现在原文件已保留为 .corrupted-时间.json，这里明确告知并提供恢复入口。
+    appState.corruptionNotice?.let { notice ->
+        AlertDialog(
+            shape = RoundedCornerShape(RadiusPanel),
+            onDismissRequest = { appState.dismissCorruptionNotice() },
+            title = { Text("${notice.label}读取失败", style = TextTitle) },
+            text = {
+                Column {
+                    Text(
+                        "数据文件无法解析，已保留原始文件备份，当前显示为空${notice.label}。",
+                        style = TextBodySmall,
+                        color = InkPrimary,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text("原因：${notice.reason}", style = TextCaption, color = InkTertiary)
+                    if (notice.hasBackup) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            "备份：${notice.backupPath.substringAfterLast('/')}",
+                            style = TextCaption,
+                            color = SemanticBlue,
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "建议重新同步教务数据，或在「备份与数据迁移」里尝试恢复。",
+                        style = TextCaption,
+                        color = InkTertiary,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { appState.dismissCorruptionNotice() }) {
+                    Text("知道了", style = TextItem, color = SemanticBlue)
+                }
             },
         )
     }

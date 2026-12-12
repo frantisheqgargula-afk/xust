@@ -1,4 +1,6 @@
-package com.zhou.kebiao.life.parcel
+﻿package com.zhou.kebiao.life.parcel
+
+import com.zhou.kebiao.data.Retry
 
 import android.content.ContentValues
 import android.content.Context
@@ -278,7 +280,23 @@ class CainiaoMtopClient(
         dataJson: String,
         referer: String = CAINIAO_REFERER,
     ): MtopResult = withContext(Dispatchers.IO) {
-        val first = executeMtopOnce(api, version, dataJson, referer)
+        /*
+         * D-2：网络层指数退避重试。
+         *
+         * MTOP 查询是幂等的（拉列表/查物流），校园网偶发超时很常见，
+         * 一次性失败就让用户手动再点一次体验很差。
+         *
+         * 只重试这里的**查询类**调用；下单/提交等写操作不走这条路。
+         * 鉴权失败（401/403）与业务错误由 Retry.isDefaultRetryable 排除。
+         */
+        var first: InternalMtopOutcome = InternalMtopOutcome.Ready(
+            MtopResult.Failure("NO_ATTEMPT", "未发起请求"),
+        )
+        Retry.withRetry {
+            first = executeMtopOnce(api, version, dataJson, referer)
+            // 网络层异常会直接抛出并被 Retry 捕获；MtopResult 业务失败不算异常
+            first
+        }
         if (first is InternalMtopOutcome.TokenRetry) {
             executeMtopOnce(api, version, dataJson, referer).toPublicResult()
         } else {
@@ -341,6 +359,14 @@ class CainiaoMtopClient(
                 InternalMtopOutcome.Ready(classification.result)
             }
         }.getOrElse { err ->
+            /*
+             * D-2：可重试的网络异常必须**向上抛**，否则 Retry 捕获不到，重试等于无效。
+             *
+             * 只有"网络抖动"类（超时/DNS/连接重置）值得重试；
+             * 业务失败（HTTP 4xx、响应格式异常）仍然包成 Failure 返回，
+             * 让上层按原有逻辑处理，不要用重试掩盖真实问题。
+             */
+            if (Retry.isDefaultRetryable(err)) throw err
             InternalMtopOutcome.Ready(MtopResult.Failure("NETWORK_ERROR", err.message ?: "网络请求失败"))
         }
     }

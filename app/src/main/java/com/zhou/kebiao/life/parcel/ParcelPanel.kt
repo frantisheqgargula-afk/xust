@@ -1,4 +1,4 @@
-package com.zhou.kebiao.life.parcel
+﻿package com.zhou.kebiao.life.parcel
 
 import android.Manifest
 import android.content.BroadcastReceiver
@@ -65,6 +65,7 @@ import androidx.core.content.ContextCompat
 import com.zhou.kebiao.life.LifePermissions
 import com.zhou.kebiao.ui.AppState
 import com.zhou.kebiao.ui.components.bouncyClick
+import com.zhou.kebiao.ui.components.describeError
 import com.zhou.kebiao.ui.theme.Coral
 import com.zhou.kebiao.ui.theme.DividerLine
 import com.zhou.kebiao.ui.theme.ElevationCard
@@ -179,7 +180,8 @@ fun ParcelPanel(state: AppState) {
                     }
                     else -> {
                         if (!silent) {
-                            Toast.makeText(context, err.message ?: "菜鸟同步失败", Toast.LENGTH_LONG).show()
+                            // C：不再把 err.message 原样丢给用户（会出现 SocketTimeoutException 这类文案）
+                            Toast.makeText(context, describeError(err), Toast.LENGTH_LONG).show()
                         }
                     }
                 }

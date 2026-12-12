@@ -51,7 +51,13 @@ object AppBackupManager {
         ignoreUnknownKeys = true
     }
 
-    fun exportToUri(context: Context, uri: Uri): Result<AppBackupBundle> = runCatching {
+    /**
+     * 收集当前全部数据为备份包（不写文件）。
+     *
+     * 抽出来供 [AutoBackup] 复用：自动快照与手动导出用同一套收集逻辑，
+     * 保证两种备份的格式与内容完全一致。
+     */
+    fun buildBundle(context: Context): AppBackupBundle {
         val fileMap = LinkedHashMap<String, String>()
         for (name in DATA_FILES) {
             val f = File(context.filesDir, name)
@@ -72,7 +78,7 @@ object AppBackupManager {
             }
         }
 
-        val bundle = AppBackupBundle(
+        return AppBackupBundle(
             formatVersion = 2,
             exportedAt = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")),
             files = fileMap,
@@ -80,26 +86,27 @@ object AppBackupManager {
             prefInts = ints,
             prefStrings = strings,
         )
-        val encoded = json.encodeToString(bundle)
-        context.contentResolver.openOutputStream(uri)?.use { out ->
-            out.write(encoded.toByteArray(Charsets.UTF_8))
-        } ?: error("无法写入所选文件")
-        bundle
     }
 
-    fun importFromUri(context: Context, uri: Uri): Result<BackupImportSummary> = runCatching {
-        val raw = context.contentResolver.openInputStream(uri)?.use { input ->
-            input.readBytes().toString(Charsets.UTF_8)
-        } ?: error("无法读取备份文件")
-
-        val bundle = json.decodeFromString<AppBackupBundle>(raw)
+    /**
+     * 把备份包写回本机数据（覆盖）。
+     *
+     * 抽出来供 [AutoBackup.restore] 复用。
+     */
+    fun applyBundle(context: Context, bundle: AppBackupBundle): BackupImportSummary {
         val allowed = DATA_FILES.toSet()
         var restoredFiles = 0
         for ((name, content) in bundle.files) {
             if (name !in allowed) continue
             val target = File(context.filesDir, name)
             target.parentFile?.mkdirs()
-            target.writeText(content, Charsets.UTF_8)
+            // 原子写入，避免恢复中途失败留下半个文件
+            val tmp = File(target.parentFile, "${target.name}.tmp")
+            tmp.writeText(content, Charsets.UTF_8)
+            if (!tmp.renameTo(target)) {
+                target.writeText(content, Charsets.UTF_8)
+                tmp.delete()
+            }
             restoredFiles++
         }
 
@@ -113,10 +120,28 @@ object AppBackupManager {
         if (restoredFiles == 0 && restoredPrefs == 0) {
             error("备份文件中未包含有效的西科助手数据")
         }
-        BackupImportSummary(
+        return BackupImportSummary(
             restoredFiles = restoredFiles,
             restoredPrefs = restoredPrefs,
             exportedAt = bundle.exportedAt,
         )
+    }
+
+    fun exportToUri(context: Context, uri: Uri): Result<AppBackupBundle> = runCatching {
+        val bundle = buildBundle(context)
+        val encoded = json.encodeToString(bundle)
+        context.contentResolver.openOutputStream(uri)?.use { out ->
+            out.write(encoded.toByteArray(Charsets.UTF_8))
+        } ?: error("无法写入所选文件")
+        bundle
+    }
+
+    fun importFromUri(context: Context, uri: Uri): Result<BackupImportSummary> = runCatching {
+        val raw = context.contentResolver.openInputStream(uri)?.use { input ->
+            input.readBytes().toString(Charsets.UTF_8)
+        } ?: error("无法读取备份文件")
+
+        val bundle = json.decodeFromString<AppBackupBundle>(raw)
+        applyBundle(context, bundle)
     }
 }

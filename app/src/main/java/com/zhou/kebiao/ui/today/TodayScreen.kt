@@ -1,6 +1,8 @@
-package com.zhou.kebiao.ui.today
+﻿package com.zhou.kebiao.ui.today
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -569,6 +572,13 @@ private fun TodayLiveCapsuleCard(state: ClassLiveState) {
 
 @Composable
 private fun EmptyTodayCard(onSync: () -> Unit) {
+    /*
+     * F-2：新用户三步引导。
+     *
+     * 原来只有一个"欢迎使用 + 同步按钮"，用户不知道后面还要做什么
+     * （开启提醒、加桌面小组件）。这里把关键路径摊开成 3 步并打勾，
+     * 让首次使用有明确的方向感。
+     */
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -577,18 +587,99 @@ private fun EmptyTodayCard(onSync: () -> Unit) {
             .clip(RoundedCornerShape(RadiusCard))
             .background(Surface)
             .padding(22.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text("欢迎使用西科助手", style = TextTitle, color = InkPrimary)
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(4.dp))
         Text(
-            text = "登录西安科技大学统一认证后，可一键同步本学期课表、历年成绩与考试安排。",
+            text = "三步就能用起来",
             style = TextBodySmall,
             color = InkSecondary,
         )
-        Spacer(Modifier.height(14.dp))
-        Button(onClick = onSync) {
-            Text("同步西科大教务", style = TextItem)
+
+        Spacer(Modifier.height(16.dp))
+
+        // 第 1 步：同步（当前可做）
+        GuideStep(
+            index = 1,
+            title = "同步教务课表",
+            detail = "登录统一认证，一键拉取本学期课表、历年成绩与考试",
+            done = false,
+            actionLabel = "开始同步",
+            onAction = onSync,
+        )
+        Spacer(Modifier.height(12.dp))
+        // 第 2 步：提醒（同步后才可做）
+        GuideStep(
+            index = 2,
+            title = "开启上课提醒",
+            detail = "上课前 2 分钟自动静音/震动，下课自动恢复",
+            done = false,
+            actionLabel = "",
+            onAction = null,
+        )
+        Spacer(Modifier.height(12.dp))
+        // 第 3 步：桌面小组件
+        GuideStep(
+            index = 3,
+            title = "添加桌面小组件",
+            detail = "在桌面长按空白处 → 小组件 → 西科助手，可选今日课程/倒计时",
+            done = false,
+            actionLabel = "",
+            onAction = null,
+        )
+    }
+}
+
+/**
+ * 引导步骤行：序号圆点 + 标题 + 说明 + 可选操作。
+ *
+ * 未完成时序号是描边圈，完成后变成实心勾（本版只用于展示，
+ * 完成态由调用方按实际状态传入）。
+ */
+@Composable
+private fun GuideStep(
+    index: Int,
+    title: String,
+    detail: String,
+    done: Boolean,
+    actionLabel: String,
+    onAction: (() -> Unit)?,
+) {
+    Row(verticalAlignment = Alignment.Top) {
+        Box(
+            Modifier
+                .size(20.dp)
+                .clip(CircleShape)
+                .background(if (done) SemanticBlue else Color.Transparent)
+                .border(1.4.dp, if (done) SemanticBlue else InkTertiary, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = if (done) "✓" else "$index",
+                style = TextCaption.copy(
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.SemiBold,
+                ),
+                color = if (done) Color.White else InkTertiary,
+            )
+        }
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = TextItem, color = InkPrimary)
+            Spacer(Modifier.height(2.dp))
+            Text(detail, style = TextCaption, color = InkTertiary)
+            if (onAction != null && actionLabel.isNotBlank()) {
+                Spacer(Modifier.height(8.dp))
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(RadiusCard))
+                        .background(SemanticBlue)
+                        .bouncyClick(onClick = onAction)
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                ) {
+                    Text(actionLabel, style = TextItem, color = Color.White)
+                }
+            }
         }
     }
 }

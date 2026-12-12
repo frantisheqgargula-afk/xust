@@ -28,6 +28,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
@@ -227,8 +231,26 @@ private fun SlotCard(
 
     val shape = RoundedCornerShape(RadiusChip)
 
+    /*
+     * H：无障碍语义。
+     *
+     * 课表格子是完全自绘的（文字画在 Box 里，没有任何可读节点），
+     * TalkBack 原本只会念"按钮"，用户无从知道是哪门课。
+     * 这里把课程名、地点、节次、当前周是否上课一次性描述出来。
+     */
+    val a11yLabel = buildString {
+        append(course.name)
+        if (course.location.isNotBlank()) append("，地点 ${course.location}")
+        append("，第 ${slot.startPeriod}${if (slot.endPeriod > slot.startPeriod) "到${slot.endPeriod}" else ""} 节")
+        if (!active) append("，本周不上")
+    }
+
     Box(
         modifier = modifier
+            .semantics {
+                contentDescription = a11yLabel
+                role = Role.Button
+            }
             .bouncyClick(pressedScale = 0.95f, onClick = onClick)
             .clip(shape)
             .background(fill)

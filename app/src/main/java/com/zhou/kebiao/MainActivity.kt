@@ -1,4 +1,4 @@
-package com.zhou.kebiao
+﻿package com.zhou.kebiao
 
 import android.content.Intent
 import android.graphics.Color
@@ -15,6 +15,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.lifecycleScope
 import com.zhou.kebiao.data.TimetableStore
+import com.zhou.kebiao.data.CrashGuard
 import com.zhou.kebiao.life.LIFE_TAB_PARCEL
 import com.zhou.kebiao.life.LIFE_TAB_QUZHI
 import com.zhou.kebiao.life.LIFE_TAB_UJING
@@ -39,6 +40,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // I：尽可能早地安装崩溃捕获。放在 super.onCreate 之后、
+        // setContent 之前，能覆盖绝大多数运行期崩溃。
+        CrashGuard.install(applicationContext)
         readTabFromIntent(intent)
         enableEdgeToEdge()
         setContent {
