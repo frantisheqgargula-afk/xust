@@ -186,12 +186,13 @@ fun LiquidGlassBottomBar(
                 )
                 .clip(CapsuleShape)
                 .drawBehind {
-                    // 统一的玻璃材质：底色 + 顶光 + 底反射 + 噪点 + 菲涅尔边缘
-                    drawGlassSurface(
+                    // 统一的玻璃材质：底色 + 顶光 + 底反射 + 磨砂 + 噪点
+                    // + 菲涅尔边缘 + 内侧暗环 + 边缘色散 + 定向高光
+                    drawLiquidGlass(
                         baseColor = glassBase,
                         isDark = isDark,
-                        baseAlpha = 1f,
-                        cornerRadius = CapsuleCorner.toPx(),
+                        cornerRadiusPx = CapsuleCorner.toPx(),
+                        params = GlassParams.Capsule,
                     )
 
                     // 液滴指示器（在玻璃之上、内容之下）
@@ -326,12 +327,12 @@ fun LiquidSegmentedBar(
             .fillMaxWidth()
             .clip(RoundedCornerShape(outerRadius))
             .drawBehind {
-                // 分段条本身也是玻璃：底色 + 噪点 + 菲涅尔边缘，与底栏同一套材质
-                drawGlassSurface(
+                // 分段条用 segment 预设：低折射、低色散，靠 tint 提亮
+                drawLiquidGlass(
                     baseColor = SurfaceMuted.copy(alpha = if (isDark) 0.72f else 0.80f),
                     isDark = isDark,
-                    baseAlpha = 1f,
-                    cornerRadius = outerRadius.toPx(),
+                    cornerRadiusPx = outerRadius.toPx(),
+                    params = GlassParams.Segment,
                 )
                 val pad = 3.dp.toPx()
                 val slotWidth = (size.width - pad * 2f) / items.size

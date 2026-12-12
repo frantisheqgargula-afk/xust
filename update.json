@@ -1,12 +1,12 @@
 {
-  "versionCode": 31,
-  "versionName": "2.2.6",
-  "tagName": "v2.2.6",
-  "apkName": "xust-helper-v2.2.6-release.apk",
-  "apkUrl": "https://github.com/frantisheqgargula-afk/xust/releases/download/v2.2.6/xust-helper-v2.2.6-release.apk",
-  "apkSizeBytes": 19333812,
-  "sha256": "09193DDBAFAFA71B3BABDB3A0EE3A24FE2EE27A056CE6E527A477D630F6DD1C4",
-  "htmlUrl": "https://github.com/frantisheqgargula-afk/xust/releases/tag/v2.2.6",
-  "publishedAt": "2026-12-12T12:25:00+08:00",
-  "changelog": "versionCode: 31\n\n本次重做了液态玻璃材质、修正了配色语义，并建立了项目设计规范。\n\n### 改进\n\n- 液态玻璃补齐真实质感：新增噪点纹理层，可感的颗粒感替代了纯色渐变的塑料感\n- 玻璃高光改为沿边缘内侧的菲涅尔描边，比顶部一条白线更接近真实玻璃折射\n- 玻璃阴影从 10dp 重投影降到 6dp 单层柔和阴影，避免压死通透感\n- 强调色与警示色分离：原先蓝色同时用于可点击与失败了，现在失败改用暖红\n- 文字黑色调整为深石板蓝，纯黑对比过强且与蓝调不协调\n- 页面底色从死灰改为带蓝调浅色，让白色卡片浮起来\n\n### 修复\n\n- 修复错误提示显示为蓝色的问题：coral 原值是蓝色却被用在失败与警告场景\n- 修复深色模式强调色与警示色完全相同的问题\n- 修复更新说明条目间距过挤、行高不足导致的阅读疲劳\n\n### 新增\n\n- 建立 DESIGN.md 设计规范：配色、间距、圆角、玻璃材质、字体、动效写成可执行数值\n- 新增 4pt 间距刻度 Space2 至 Space32 与语义化别名\n- 新增控件尺寸常量 TouchTargetMin 48dp 等\n\n### 提示\n\n- 未改动学习通答题与课表导入，覆盖安装不影响已有数据\n- 间距刻度已定义但未全量替换历史硬编码，后续新增界面优先使用新常量"
+  "versionCode": 32,
+  "versionName": "2.2.7",
+  "tagName": "v2.2.7",
+  "apkName": "xust-helper-v2.2.7-release.apk",
+  "apkUrl": "https://github.com/frantisheqgargula-afk/xust/releases/download/v2.2.7/xust-helper-v2.2.7-release.apk",
+  "apkSizeBytes": 19350196,
+  "sha256": "EC77764C1DD4EB476971B39CD9AD8B1B845497C9A7072EC07967321085D4D492",
+  "htmlUrl": "https://github.com/frantisheqgargula-afk/xust/releases/tag/v2.2.7",
+  "publishedAt": "2026-12-12T13:12:00+08:00",
+  "changelog": "versionCode: 32\n\n本次把液态玻璃改成参数化光学系统，并补上了此前完全缺失的边缘色散。\n\n### 改进\n\n- 液态玻璃改为参数化：边缘厚度、折射强度、内部放大、色散、磨砂、染色全部可调\n- 新增边缘色散：玻璃边缘出现极细的暖红与冷蓝分离，这是真实玻璃最易被眼睛识别的特征\n- 新增内侧暗环：模拟全内反射，让玻璃边缘有厚度感而非单薄描边\n- 新增定向镜面高光：按光源方向在对应边缘形成渐变亮边，替代原来固定的一条白线\n- 磨砂量可调：磨砂越强噪点越密，观感更接近雾面\n\n### 修复\n\n- 修复底栏与分段条共用同一套参数的问题：现在分段条用低色散预设，避免切换控件看起来花哨\n- 修复玻璃边缘只有单一描边、缺少光学层次的问题\n\n### 提示\n\n- 光学参数取自 WebGL2 真实折射引擎的 14 套预设，本项目保持参数语义一致\n- 受 minSdk 26 限制，真实背景像素折射无法实现，用等效绘制近似\n- 未改动学习通答题与课表功能，覆盖安装不影响已有数据"
 }
