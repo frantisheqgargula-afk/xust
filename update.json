@@ -1,12 +1,12 @@
 {
-  "versionCode": 33,
-  "versionName": "2.2.8",
-  "tagName": "v2.2.8",
-  "apkName": "xust-helper-v2.2.8-release.apk",
-  "apkUrl": "https://github.com/frantisheqgargula-afk/xust/releases/download/v2.2.8/xust-helper-v2.2.8-release.apk",
+  "versionCode": 34,
+  "versionName": "2.2.9",
+  "tagName": "v2.2.9",
+  "apkName": "xust-helper-v2.2.9-release.apk",
+  "apkUrl": "https://github.com/frantisheqgargula-afk/xust/releases/download/v2.2.9/xust-helper-v2.2.9-release.apk",
   "apkSizeBytes": 19383022,
-  "sha256": "FAD2D91E209007B39B9D7060FC7AB3FAD91C67E937792B07F15ADDEBADBE32AE",
-  "htmlUrl": "https://github.com/frantisheqgargula-afk/xust/releases/tag/v2.2.8",
-  "publishedAt": "2026-12-12T14:05:00+08:00",
-  "changelog": "versionCode: 33\n\n本次接入 OpenGL ES 3.0 真实折射引擎，液态玻璃可以在绘制近似与真实折射之间切换。\n\n### 新增\n\n- 接入 GLES 3.0 真实折射渲染：玻璃按 SDF 距离场求法线，沿法线采样背后像素，边缘产生真实的背景扭曲\n- RGB 三通道错位采样实现色散，玻璃边缘出现真实的暖红与冷蓝分离\n- 完整还原 14 套光学预设的参数语义，含 capsule / segment / toggle / fab / loupe\n- 设置页新增液态玻璃真实折射实验开关，可随时在两种实现间切换\n- 切换后提供一键重启入口，避免手动退出应用\n\n### 改进\n\n- GL 渲染改为按需刷新：玻璃静止时不重绘，只在内容变化时渲染一帧（参考实现每帧强制重绘，会持续占用 GPU 并耗电）\n- 背景抓取尺寸严格对齐设备像素，修复形状坐标与 uniform 单位不一致导致的偏移\n- 多形状 uniform 数组按实际数量上传，为后续多形状融合预留能力\n\n### 修复\n\n- 修复参考实现里 uCenter 回退值单位错误（CSS 像素与设备像素混用）\n- 修复 GL 资源释放后状态未重置的问题\n\n### 提示\n\n- 真实折射需要独立的 GL 渲染层，可能盖住部分 Compose 弹窗；遇到遮挡请关闭该开关\n- 绘制近似版本仍为默认，零兼容风险；真实折射为实验特性，需手动开启\n- 未改动学习通答题与课表功能，覆盖安装不影响已有数据"
+  "sha256": "84258850E870430914AE26B82778CEA49FB71EFD57F8B6AD1700737D3CC0500D",
+  "htmlUrl": "https://github.com/frantisheqgargula-afk/xust/releases/tag/v2.2.9",
+  "publishedAt": "2026-12-12T14:30:00+08:00",
+  "changelog": "versionCode: 34\n\n本次修复 v2.2.8 打开后整页白屏的严重问题。\n\n### 修复\n\n- 修复白屏：v2.2.8 为给 GL 折射提供背景 View，把整个页面内容包进了一层 AndroidView，但页面内容实际没有被渲染进去，导致打开应用看不到任何界面\n- 回退这层包裹：页面内容恢复直接渲染，不再经过 View 包装\n- GL 折射在没有可用背景 View 时自动回退到绘制近似版，界面始终可用\n\n### 提示\n\n- 液态玻璃的真实折射开关暂时无实际效果，会安全回退到绘制近似\n- 上一版引入的着色器与渲染器代码保留，待后续用正确方式接入\n- 未改动学习通答题与课表功能，覆盖安装不影响已有数据"
 }

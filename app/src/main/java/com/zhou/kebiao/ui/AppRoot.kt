@@ -1,4 +1,4 @@
-﻿package com.zhou.kebiao.ui
+package com.zhou.kebiao.ui
 
 import android.Manifest
 import android.content.pm.PackageManager
@@ -74,7 +74,6 @@ import com.zhou.kebiao.ui.academic.ACADEMIC_SUB_ROOMS
 import com.zhou.kebiao.ui.academic.AcademicScreen
 import com.zhou.kebiao.ui.components.LiquidGlassBottomBar
 import com.zhou.kebiao.ui.components.glass.LiquidGlassNavBarGl
-import com.zhou.kebiao.ui.components.glass.GlassBackdropHost
 import com.zhou.kebiao.ui.components.LiquidNavItem
 import com.zhou.kebiao.ui.components.LocalBottomBarClearance
 import com.zhou.kebiao.ui.components.liquidTabTransitionSpec
@@ -151,7 +150,9 @@ fun AppRoot(
             },
         )
     }
-    // GL 折射需要「背后内容」的真实 View，由 GlassBackdropHost 提供
+    // GL 折射需要「背后内容」的真实 View。当前无可靠的承载方式：
+// 把页面塞进 AndroidView 会导致 content 不被渲染（曾造成整页白屏）。
+// 因此保持为 null，GL 模式会安全回退到绘制近似版。
     var glassBackdropView by remember { mutableStateOf<android.view.View?>(null) }
 
     LaunchedEffect(tabSignal) {
@@ -258,19 +259,7 @@ fun AppRoot(
     ) { inner ->
         Box(Modifier.fillMaxSize().padding(inner)) {
             CompositionLocalProvider(LocalBottomBarClearance provides 96.dp) {
-                /**
-                 * 页面内容整体包进 GlassBackdropHost。
-                 *
-                 * 原因：GL 折射需要把「玻璃背后的像素」抓成 Bitmap，
-                 * 而只有真实的 android.view.View 才能 draw(Canvas)。
-                 * Compose 的绘制结果要到 AndroidView 边界才会落到 View 上，
-                 * 所以这里用一层 FrameLayout 承载内容，其 View 引用交给玻璃层做 backdrop。
-                 */
-                GlassBackdropHost(
-                    modifier = Modifier.fillMaxSize(),
-                    onViewReady = { glassBackdropView = it },
-                ) {
-                    AnimatedContent(
+                AnimatedContent(
                     targetState = tab,
                     transitionSpec = { liquidTabTransitionSpec(targetState > initialState) },
                     label = "main_tab",
@@ -316,7 +305,6 @@ fun AppRoot(
                         )
                     }
                 }
-                }
             }
 
             // 悬浮玻璃栏下方的柔和背景渐隐，提升文字叠加可读性
@@ -343,13 +331,31 @@ fun AppRoot(
              *    因此仅在「设置 → 液态玻璃（实验）」开启时使用。
              */
             if (glassEngine == GlassEngine.GlRefraction) {
-                LiquidGlassNavBarGl(
-                    items = navItems,
-                    selectedIndex = tab,
-                    onSelect = { tab = it },
-                    backdropView = glassBackdropView,
-                    modifier = Modifier.align(Alignment.BottomCenter),
-                )
+                /**
+                 * GL 折射版底栏。
+                 *
+                 * [glassBackdropView] 需要一块**独立的、不承载页面内容**的背景 View。
+                 * 早期实现曾把整个页面塞进 AndroidView 来取得该 View，
+                 * 结果 content 未被渲染 → 整页白屏。这里不再包裹内容，
+                 * 仅在没有 backdrop 时回退到绘制近似版，保证界面永远可用。
+                 */
+                if (glassBackdropView != null) {
+                    LiquidGlassNavBarGl(
+                        items = navItems,
+                        selectedIndex = tab,
+                        onSelect = { tab = it },
+                        backdropView = glassBackdropView,
+                        modifier = Modifier.align(Alignment.BottomCenter),
+                    )
+                } else {
+                    // 没有可用的背景 View：回退，避免 GL 层画不出东西
+                    LiquidGlassBottomBar(
+                        items = navItems,
+                        selectedIndex = tab,
+                        onSelect = { tab = it },
+                        modifier = Modifier.align(Alignment.BottomCenter),
+                    )
+                }
             } else {
                 LiquidGlassBottomBar(
                     items = navItems,

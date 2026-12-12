@@ -9,7 +9,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import com.zhou.kebiao.ui.theme.ActivePalette
@@ -26,32 +25,11 @@ import com.zhou.kebiao.ui.theme.ActivePalette
  * 需要把「变化的信号」通过 [refreshKey] 传进来，组件才会请求一次重绘。
  * 这是"按需刷新"的接口：静止时零重绘，省电。
  *
- * ## 用法
- * ```
- * // 用 Box 叠两层：底层是内容，上层是玻璃
- * Box {
- *     ContentRoot(modifier = Modifier.onGloballyPositioned { contentView = it })
- *     LiquidGlassOverlay(
- *         backdrop = contentView,
- *         params = GlassParams.capsule(ActivePalette.isDark),
- *         radiusDp = 30f,
- *     ) {
- *         // 玻璃上方的图标与文字（Compose 层级，GL 不会盖住它）
- *         NavBarContent()
- *     }
- * }
- * ```
- *
  * ## 限制（必须知道）
- * 1. **背后内容必须是另一个 View**。Compose 的 `Modifier` 无法直接"抓像素"，
- *    需要 `AndroidView` 或把内容也放进 AndroidView。
- * 2. GL 层是窗口级 surface，**会盖过 Compose 的 Dialog/Popup**。
+ * 1. GL 层是窗口级 surface，**会盖过 Compose 的 Dialog/Popup**。
  *    所以玻璃只能放在页面底部这类不与弹窗重叠的位置。
- * 3. `captureBackdrop()` 每帧把背景 `draw(Canvas)` 一遍，
+ * 2. `captureBackdrop()` 每次刷新把背景 `draw(Canvas)` 一遍，
  *    背景复杂度高时会成为瓶颈 —— 这正是按需刷新的原因。
- *
- * 如果以上限制不能接受，用 [com.zhou.kebiao.ui.components.drawLiquidGlass]
- * 的 Compose 绘制近似版本，观感差一档但零兼容风险。
  */
 @Composable
 fun LiquidGlassOverlay(
@@ -63,7 +41,6 @@ fun LiquidGlassOverlay(
     refreshKey: Any? = null,
     content: @Composable () -> Unit = {},
 ) {
-    val context = LocalContext.current
     var glassView by remember { mutableStateOf<LiquidGlassView?>(null) }
 
     Box(modifier) {
@@ -103,27 +80,4 @@ fun LiquidGlassOverlay(
         // 玻璃上方的图标/文字：画在 Compose 层，不受 GL 影响
         content()
     }
-}
-
-/**
- * 把 Compose 内容转成可被玻璃抓取像素的 View。
- *
- * `captureBackdrop()` 需要一个真实的 `View` 才能 `draw(Canvas)`。
- * 用法与 [LiquidGlassOverlay] 配合：把页面内容包在这里，作为 backdrop 传进去。
- */
-@Composable
-fun GlassBackdropHost(
-    modifier: Modifier = Modifier,
-    onViewReady: (android.view.View) -> Unit,
-    content: @Composable () -> Unit,
-) {
-    AndroidView(
-        modifier = modifier,
-        factory = { ctx ->
-            android.widget.FrameLayout(ctx).apply {
-                setBackgroundColor(android.graphics.Color.TRANSPARENT)
-                onViewReady(this)
-            }
-        },
-    )
 }
