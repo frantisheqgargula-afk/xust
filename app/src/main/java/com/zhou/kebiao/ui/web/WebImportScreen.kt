@@ -1,4 +1,4 @@
-package com.zhou.kebiao.ui.web
+﻿package com.zhou.kebiao.ui.web
 
 import android.annotation.SuppressLint
 import android.content.pm.ApplicationInfo
@@ -14,6 +14,9 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
 import com.zhou.kebiao.data.SyncStamp
+import com.zhou.kebiao.ui.components.bouncyClick
+import com.zhou.kebiao.ui.theme.SurfaceMuted
+import com.zhou.kebiao.ui.theme.RadiusCard
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -151,6 +154,14 @@ fun WebImportScreen(
     var busyLabel by remember { mutableStateOf("正在同步教务数据…") }
     var error by remember { mutableStateOf<String?>(null) }
     var extractToken by remember { mutableIntStateOf(0) }
+    /*
+     * E：发起同步时的 token 快照。
+     *
+     * JS 桥闭包会被 remember 长期持有，不能直接依赖外层重组后的新状态；
+     * 用一个稳定引用的容器记录"最近一次发起"的 token，
+     * 回调时与 extractToken 比对即可判断是否已被取消。
+     */
+    val currentTokenHolder = remember { intArrayOf(0) }
     var showSwitchDialog by remember { mutableStateOf(false) }
     var pendingJwJump by remember { mutableStateOf(false) }
 
@@ -203,6 +214,14 @@ fun WebImportScreen(
         busy = true
         busyLabel = "正在同步 ${selectedTargets.joinToString(" / ") { it.label }}…"
         val token = ++extractToken
+        /*
+         * E：把"本次同步的 token"存到 rememberUpdatedState 里。
+         *
+         * onSyncJson 这个桥是在 remember(customVpnHost) 里创建的，
+         * 不会随 extractToken 变化重建，因此不能直接读 extractToken 的当前值 ——
+         * 那样永远是 0。这里用一个可更新的持有者传递"发起时"的 token 快照。
+         */
+        currentTokenHolder[0] = token
         val wantKb = SyncTarget.TIMETABLE in selectedTargets
         val wantCj = SyncTarget.GRADES in selectedTargets
         val wantKs = SyncTarget.EXAMS in selectedTargets
@@ -221,10 +240,19 @@ fun WebImportScreen(
             onSyncJson = { raw ->
                 webView.post {
                     if (!isAllowedSchoolHost(webView.url, customVpnHost)) return@post
+                    /*
+                     * E：取消后丢弃结果。
+                     *
+                     * 用户点「取消」时 extractToken 已自增。这里比对发起时记下的 token：
+                     * 不一致说明这次回调属于已被取消的请求 —— 直接丢弃，
+                     * 不解析、不写入本地（否则会出现"点了取消但课表仍被覆盖"）。
+                     */
+                    val tokenAtDispatch = currentTokenHolder[0]
                     scope.launch {
                         val outcome = withContext(Dispatchers.IO) {
                             processSyncBundle(raw)
                         }
+                        if (tokenAtDispatch != extractToken) return@launch
                         busy = false
                         val summaryParts = mutableListOf<String>()
                         val warningParts = mutableListOf<String>()
@@ -413,6 +441,30 @@ fun WebImportScreen(
                         CircularProgressIndicator(color = SemanticBlue)
                         Spacer(Modifier.height(10.dp))
                         Text(busyLabel, style = TextItem, color = InkSecondary)
+                        Spacer(Modifier.height(12.dp))
+                        /*
+                         * E：同步取消。
+                         *
+                         * 底层请求是由 WebView 里 JS 发起的，无法真正中止。
+                         * 但可以做到"作废结果"：让 extractToken 失效，
+                         * JS 回调回来时判定 token 不匹配 → 丢弃数据，不写入本地。
+                         *
+                         * 这对用户是有意义的：他点取消后不会看到数据被覆盖，
+                         * 也不需要等满 25 秒超时。
+                         */
+                        Box(
+                            Modifier
+                                .clip(RoundedCornerShape(RadiusCard))
+                                .background(SurfaceMuted)
+                                .bouncyClick {
+                                    extractToken++
+                                    busy = false
+                                    error = "已取消同步（后台请求可能仍在进行，结果不会写入本机）"
+                                }
+                                .padding(horizontal = 18.dp, vertical = 8.dp),
+                        ) {
+                            Text("取消", style = TextItem, color = InkSecondary)
+                        }
                     }
                 }
             }

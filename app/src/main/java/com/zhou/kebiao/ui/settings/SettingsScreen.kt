@@ -60,6 +60,7 @@ import androidx.core.content.ContextCompat
 import com.zhou.kebiao.data.AppBackupManager
 import com.zhou.kebiao.data.AutoBackup
 import com.zhou.kebiao.data.CrashGuard
+import com.zhou.kebiao.data.SyncStamp
 import com.zhou.kebiao.notify.AutoMuteManager
 import com.zhou.kebiao.ui.AppState
 import com.zhou.kebiao.ui.UiPrefs
@@ -338,6 +339,40 @@ fun SettingsScreen(
         SettingGroup("教务同步与校外网络") {
             SettingRow("一键同步西科大教务", "课表 / 成绩 / 考试", editable = true) {
                 onRequestSyncAll()
+            }
+            /*
+             * E：上次同步时间。
+             *
+             * 各页面原本都没有这个信息，用户无法判断屏幕上的成绩/考试是刚拉的
+             * 还是几天前的。这里按数据类型分别显示，过期（课表 7 天 / 成绩考试 1 天）
+             * 时标黄提醒。
+             */
+            val kbStamp = remember { SyncStamp.label(context, SyncStamp.KEY_TIMETABLE) }
+            val gradeStamp = remember { SyncStamp.label(context, SyncStamp.KEY_GRADES) }
+            val kbStale = remember { SyncStamp.isStale(context, SyncStamp.KEY_TIMETABLE, 7) }
+            val gradeStale = remember { SyncStamp.isStale(context, SyncStamp.KEY_GRADES, 1) }
+            Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp)) {
+                val kbText = kbStamp.ifBlank { "课表：尚未同步" }
+                Text(
+                    text = kbText,
+                    style = TextCaption,
+                    color = if (kbStale) Coral else InkTertiary,
+                )
+                Spacer(Modifier.height(3.dp))
+                val gradeText = gradeStamp.ifBlank { "成绩：尚未同步" }
+                Text(
+                    text = gradeText,
+                    style = TextCaption,
+                    color = if (gradeStale) Coral else InkTertiary,
+                )
+                if (kbStale || gradeStale) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "数据已有一段时间未更新，建议重新同步",
+                        style = TextCaption,
+                        color = Coral,
+                    )
+                }
             }
             Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {

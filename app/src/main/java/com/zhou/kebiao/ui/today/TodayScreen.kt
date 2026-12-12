@@ -57,6 +57,7 @@ import com.zhou.kebiao.notify.computeClassLiveState
 import com.zhou.kebiao.ui.AppState
 import com.zhou.kebiao.ui.components.LocalBottomBarClearance
 import com.zhou.kebiao.ui.components.bouncyClick
+import com.zhou.kebiao.ui.components.riseIn
 import com.zhou.kebiao.ui.theme.Canvas
 import com.zhou.kebiao.ui.theme.ElevationCard
 import com.zhou.kebiao.ui.theme.HeroEnd
@@ -583,6 +584,8 @@ private fun EmptyTodayCard(onSync: () -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 14.dp, vertical = 14.dp)
+            // 动效：引导卡片上浮进入
+            .riseIn()
             .shadow(ElevationCard, RoundedCornerShape(RadiusCard), ambientColor = ShadowSoft, spotColor = ShadowSoft)
             .clip(RoundedCornerShape(RadiusCard))
             .background(Surface)
@@ -690,6 +693,9 @@ private fun StatusCard(title: String, subtitle: String) {
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 14.dp, vertical = 14.dp)
+            // 动效：卡片首次出现时轻微上浮。只在 graphicsLayer 阶段位移，
+            // 不参与测量布局，所以不会影响下方内容的位置计算。
+            .riseIn()
             .shadow(ElevationCard, RoundedCornerShape(RadiusCard), ambientColor = ShadowSoft, spotColor = ShadowSoft)
             .clip(RoundedCornerShape(RadiusCard))
             .background(Surface)

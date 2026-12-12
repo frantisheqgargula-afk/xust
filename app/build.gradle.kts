@@ -27,8 +27,8 @@ android {
         applicationId = "com.xust.helper"
         minSdk = 26
         targetSdk = 36
-        versionCode = 35
-        versionName = "2.3.0-ux"
+        versionCode = 36
+        versionName = "2.3.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

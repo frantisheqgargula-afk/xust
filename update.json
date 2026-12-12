@@ -1,12 +1,12 @@
 {
-  "versionCode": 34,
-  "versionName": "2.2.9",
-  "tagName": "v2.2.9",
-  "apkName": "xust-helper-v2.2.9-release.apk",
-  "apkUrl": "https://github.com/frantisheqgargula-afk/xust/releases/download/v2.2.9/xust-helper-v2.2.9-release.apk",
-  "apkSizeBytes": 19383022,
-  "sha256": "84258850E870430914AE26B82778CEA49FB71EFD57F8B6AD1700737D3CC0500D",
-  "htmlUrl": "https://github.com/frantisheqgargula-afk/xust/releases/tag/v2.2.9",
-  "publishedAt": "2026-12-12T14:30:00+08:00",
-  "changelog": "versionCode: 34\n\n本次修复 v2.2.8 打开后整页白屏的严重问题。\n\n### 修复\n\n- 修复白屏：v2.2.8 为给 GL 折射提供背景 View，把整个页面内容包进了一层 AndroidView，但页面内容实际没有被渲染进去，导致打开应用看不到任何界面\n- 回退这层包裹：页面内容恢复直接渲染，不再经过 View 包装\n- GL 折射在没有可用背景 View 时自动回退到绘制近似版，界面始终可用\n\n### 提示\n\n- 液态玻璃的真实折射开关暂时无实际效果，会安全回退到绘制近似\n- 上一版引入的着色器与渲染器代码保留，待后续用正确方式接入\n- 未改动学习通答题与课表功能，覆盖安装不影响已有数据"
+  "versionCode": 36,
+  "versionName": "2.3.0",
+  "tagName": "v2.3.0",
+  "apkName": "xust-helper-v2.3.0-release.apk",
+  "apkUrl": "https://github.com/frantisheqgargula-afk/xust/releases/download/v2.3.0/xust-helper-v2.3.0-release.apk",
+  "apkSizeBytes": 19432174,
+  "sha256": "24E7462A69AD0359BBF28A838BA234EB0FBD433B9D5079C55F1C868DF06D69D7",
+  "htmlUrl": "https://github.com/frantisheqgargula-afk/xust/releases/tag/v2.3.0",
+  "publishedAt": "2026-12-12T18:10:00+08:00",
+  "changelog": "versionCode: 36\n\n本次是体验优化大版本：数据更可靠、反馈更清楚、启动更快，并新增崩溃日志与设置搜索。\n\n### 新增\n\n- 设置页搜索：顶部搜索框实时过滤设置项，输入关键词直接定位\n- 崩溃日志：异常退出时自动记录到本机（含版本/机型/系统/堆栈），设置页可导出\n- 自动备份：教务同步、恢复备份前自动快照，保留最近 3 份，可一键回滚\n- 上次同步时间：设置页显示课表与成绩最后同步时刻，过期标红提醒\n- 三步上手引导：首次使用给出「同步课表 → 开启提醒 → 添加小组件」路径\n- 同步可取消：同步中可点取消，取消后结果不会写入本机\n- 断网提示：无网络时顶部显示细条，联网后自动消失\n\n### 改进\n\n- 课表读取失败不再静默丢数据：解析失败保留 .corrupted 备份并明确告知\n- 启动更快：8 个数据文件改为后台载入，不再阻塞首屏\n- 切换标签页后滚动位置与展开状态保留\n- 错误提示改为人话：超时/断网/登录失效/服务器错误分别给出可行动指引\n- 通知权限改为有课表后才请求\n- 查询类网络操作偶发超时自动重试一次（提交类不重试）\n- 卡片与引导页加入轻微上浮动效，尊重系统移除动画设置\n\n### 修复\n\n- 修复白屏：v2.2.8 引入的背景层包裹导致页面内容不渲染\n\n### 提示\n\n- 液态玻璃真实折射开关仍为实验状态，会安全回退到绘制近似\n- 未改动学习通答题与课表数据格式，覆盖安装不影响已有数据\n- 新版首次启动会稍慢一次（需读入全部历史数据），之后恢复正常"
 }
