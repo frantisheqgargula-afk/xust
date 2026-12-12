@@ -7,7 +7,7 @@ junitVersion = "1.3.0"
 espressoCore = "3.7.0"
 lifecycleRuntimeKtx = "2.10.0"
 activityCompose = "1.13.0"
-kotlin = "2.2.10"
+kotlin = "2.4.20"
 composeBom = "2024.09.00"
 kotlinxSerialization = "1.9.0"
 pdfboxAndroid = "2.0.27.0"
@@ -15,6 +15,11 @@ okhttp = "4.12.0"
 zxingEmbedded = "4.3.0"
 alipaySdk = "15.8.33"
 securityCrypto = "1.1.0"
+# PrismalAGSL：Compose 原生液态玻璃（AGSL + RenderEffect + 旧设备降级）
+# 只有 v1.0.8 在 JitPack 有构建产物（JitPack 是懒构建，旧 tag 无产物会 404）。
+# v1.0.8 由 Kotlin 2.4.20 编译，因此本项目 Kotlin 也必须不低于 2.4，
+# 否则编译期报元数据版本不兼容。
+prismal = "v1.0.8"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
@@ -38,6 +43,7 @@ okhttp = { group = "com.squareup.okhttp3", name = "okhttp", version.ref = "okhtt
 zxing-embedded = { group = "com.journeyapps", name = "zxing-android-embedded", version.ref = "zxingEmbedded" }
 alipay-sdk = { group = "com.alipay.sdk", name = "alipaysdk-android", version.ref = "alipaySdk" }
 androidx-security-crypto = { group = "androidx.security", name = "security-crypto", version.ref = "securityCrypto" }
+prismal = { group = "com.github.styropyr0.PrismalAGSL", name = "Prismal", version.ref = "prismal" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

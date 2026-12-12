@@ -1,4 +1,4 @@
-﻿package com.zhou.kebiao.ui.settings
+package com.zhou.kebiao.ui.settings
 
 import android.Manifest
 import android.content.Intent
@@ -66,6 +66,8 @@ import com.zhou.kebiao.ui.AppState
 import com.zhou.kebiao.ui.UiPrefs
 import com.zhou.kebiao.ui.components.LiquidSegmentedBar
 import com.zhou.kebiao.ui.components.describeError
+import com.zhou.kebiao.ui.components.rememberGlassBackdrop
+import com.zhou.kebiao.ui.components.prismalBackdrop
 import com.zhou.kebiao.ui.components.LocalBottomBarClearance
 import com.zhou.kebiao.ui.components.bouncyClick
 import com.zhou.kebiao.ui.theme.AppThemeStyle
@@ -76,6 +78,7 @@ import com.zhou.kebiao.ui.theme.DividerLine
 import com.zhou.kebiao.ui.theme.ElevationCard
 import com.zhou.kebiao.ui.theme.ErrorRed
 import com.zhou.kebiao.ui.theme.InkPrimary
+import com.zhou.kebiao.ui.theme.ActivePalette
 import com.zhou.kebiao.ui.theme.InkSecondary
 import com.zhou.kebiao.ui.theme.InkTertiary
 import com.zhou.kebiao.ui.theme.NextCourseFill
@@ -111,8 +114,6 @@ fun SettingsScreen(
     val timetable = state.timetable
     var editing by remember { mutableStateOf<SettingField?>(null) }
     var checkingUpdate by remember { mutableStateOf(false) }
-    // 液态玻璃引擎切换后需要重建 Activity 才能重新挂载 GLSurfaceView 层
-    var restartForGlassChange by remember { mutableStateOf(false) }
     // G：设置搜索查询词
     var settingQuery by rememberSaveable { mutableStateOf("") }
     val scope = rememberCoroutineScope()
@@ -180,12 +181,32 @@ fun SettingsScreen(
 
     val hasDndPermission = AutoMuteManager.hasDndPermission(context)
 
+    /*
+     * 液态玻璃搜索栏的采样层。
+     *
+     * 结构：
+     *   Box
+     *    ├── 滚动内容（登记为 backdrop）—— 不含搜索栏自身，避免递归采样
+     *    └── 悬浮玻璃搜索栏（从上面那层采样）
+     *
+     * 这样搜索栏是**真悬浮层**：滚动设置列表时，
+     * 内容会从玻璃下方流过并被折射 —— 这才是玻璃该用的地方。
+     */
+    val searchBackdrop = com.zhou.kebiao.ui.components.rememberGlassBackdrop()
+
+    androidx.compose.foundation.layout.Box(
+        Modifier.fillMaxSize(),
+        contentAlignment = androidx.compose.ui.Alignment.TopCenter,
+    ) {
     Column(
         Modifier
             .fillMaxSize()
             .background(Canvas)
+            .prismalBackdrop(searchBackdrop)
             .verticalScroll(rememberScrollState())
     ) {
+        // 顶部留白，给悬浮搜索栏让位
+        Spacer(Modifier.height(56.dp))
         Text(
             text = "设置",
             style = TextPageTitle,
@@ -193,11 +214,8 @@ fun SettingsScreen(
             modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 2.dp),
         )
 
-        // G：搜索框。查询词通过 CompositionLocal 下传，SettingRow 自行决定是否渲染。
-        SettingSearchBar(
-            query = settingQuery,
-            onQueryChange = { settingQuery = it },
-        )
+        // G：搜索框已移到顶部悬浮玻璃层（见下方 FloatingSearchBar），
+        // 滚动流里不再重复渲染。
 
         androidx.compose.runtime.CompositionLocalProvider(LocalSettingQuery provides settingQuery) {
         SettingGroup("外观与主题") {
@@ -246,42 +264,22 @@ fun SettingsScreen(
                 )
 
                 Spacer(Modifier.height(14.dp))
-                // ---- 液态玻璃引擎（实验）----
-                var glGlass by remember {
-                    mutableStateOf(context.getSharedPreferences("ui_prefs", android.content.Context.MODE_PRIVATE).getBoolean(KEY_GLASS_GL, false))
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("液态玻璃 · 真实折射（实验）", style = TextItem, color = InkPrimary)
-                        Text(
-                            if (glGlass) {
-                                "当前为 GL 真实折射。若出现弹窗被底栏遮挡，请关闭此项"
-                            } else {
-                                "当前为绘制近似。开启后底栏使用 GLES 真实背景折射，观感更接近真实玻璃"
-                            },
-                            style = TextCaption,
-                            color = if (glGlass) Coral else InkTertiary,
-                        )
-                    }
-                    Switch(
-                        checked = glGlass,
-                        onCheckedChange = { on ->
-                            glGlass = on
-                            context.getSharedPreferences("ui_prefs", android.content.Context.MODE_PRIVATE)
-                                .edit().putBoolean(KEY_GLASS_GL, on).apply()
-                            // 需要重建 Activity 让 GLSurfaceView 层重新挂载
-                            restartForGlassChange = true
-                        },
-                    )
-                }
-                if (glGlass) {
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        "提示：GL 折射会占用独立的渲染层，可能盖住部分弹窗；关闭后恢复绘制近似。切换需重启应用生效。",
-                        style = TextCaption,
-                        color = InkTertiary,
-                    )
-                }
+                // ---- 液态玻璃（实验 · Prismal AGSL）----
+                /*
+                 * 自包含演示块：一个 Box 内有「渐变背景（采样源）」+「玻璃面板（采样方）」。
+                 *
+                 * 为什么不直接采样整个设置页：
+                 *   若把 prismalBackdrop 挂在包含玻璃自身的容器上，会形成自我采样，
+                 *   玻璃会尝试渲染包含自己的图层 —— 这是递归。
+                 * 这里用一个独立的小场景，玻璃采样它下方的渐变，安全且效果直观。
+                 *
+                 * 与之前 GLES 方案的差别：纯 Compose，不盖弹窗，不需要真实 View。
+                 */
+                Text("液态玻璃", style = TextItem, color = InkPrimary)
+                Spacer(Modifier.height(6.dp))
+                com.zhou.kebiao.ui.components.GlassDemoCard(
+                    isDark = ActivePalette.isDark,
+                )
             }
 
             HorizontalDivider(
@@ -787,44 +785,20 @@ fun SettingsScreen(
             },
         )
     }
-        }  // CompositionLocalProvider(LocalSettingQuery)
+    }  // Box（Prismal 玻璃采样层）
 
-    // 切换到 GL 折射需要重建 Activity 才能重新挂载 GLSurfaceView 层
-    if (restartForGlassChange) {
-        AlertDialog(
-            shape = RoundedCornerShape(RadiusPanel),
-            onDismissRequest = { restartForGlassChange = false },
-            title = { Text("需要重启应用", style = TextTitle) },
-            text = {
-                Text(
-                    "液态玻璃引擎切换后需重启应用才能生效。\n" +
-                        "现在重启会保留所有数据。",
-                    style = TextBodySmall,
-                    color = InkSecondary,
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    restartForGlassChange = false
-                    val intent = context.packageManager
-                        .getLaunchIntentForPackage(context.packageName)
-                    intent?.addFlags(
-                        android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP or
-                            android.content.Intent.FLAG_ACTIVITY_NEW_TASK,
-                    )
-                    context.startActivity(intent)
-                    (context as? android.app.Activity)?.finishAffinity()
-                }) {
-                    Text("立即重启", style = TextItem, color = SemanticBlue)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { restartForGlassChange = false }) {
-                    Text("稍后", style = TextItem, color = InkTertiary)
-                }
-            },
-        )
-    }
+    // ---- 悬浮玻璃搜索栏（真折射）----
+    // 固定在顶部，从下方滚动内容采样；内容流过时会看到折射。
+    com.zhou.kebiao.ui.components.GlassSearchBar(
+        backdrop = searchBackdrop,
+        query = settingQuery,
+        onQueryChange = { settingQuery = it },
+        isDark = ActivePalette.isDark,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+    )
+    }  // Box
 }
 
 @Composable

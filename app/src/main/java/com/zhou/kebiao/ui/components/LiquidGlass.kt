@@ -150,6 +150,16 @@ fun LiquidGlassBottomBar(
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    /**
+     * 液态玻璃的采样来源（可选）。
+     *
+     * 传了就用 Prismal 做真折射；不传则退回原绘制近似版。
+     *
+     * 为什么是可选：Prismal 需要「玻璃背后的内容」被记录成 GraphicsLayer，
+     * 而记录动作由页面层负责（见 AppRoot）。若页面没有提供，
+     * 强行画玻璃只会得到一块纯色，不如用绘制近似版。
+     */
+    backdrop: com.styropyr0.prismal.PrismalBackdrop? = null,
 ) {
     if (items.isEmpty()) return
     val isDark = ActivePalette.isDark
@@ -173,64 +183,83 @@ fun LiquidGlassBottomBar(
             .navigationBarsPadding()
             .padding(horizontal = 14.dp, vertical = 10.dp),
     ) {
-        Box(
+        /*
+         * 玻璃底：有 backdrop 时用 Prismal 真折射，否则用绘制近似版。
+         *
+         * 两者共用同一套「液滴指示器 + 图标布局」，只换底层材质，
+         * 保证切换材质时交互与排版完全不变。
+         */
+        PrismalCapsuleBar(
+            backdrop = backdrop,
             modifier = Modifier
                 .fillMaxWidth()
                 .height(64.dp)
                 // 单层柔和环境阴影：玻璃靠边缘折射定义体积，重投影会压死通透感
-                .shadow(
-                    elevation = 6.dp,
-                    shape = CapsuleShape,
-                    ambientColor = ShadowSoft,
-                    spotColor = ShadowSoft,
-                )
-                .clip(CapsuleShape)
-                .drawBehind {
-                    // 统一的玻璃材质：底色 + 顶光 + 底反射 + 磨砂 + 噪点
-                    // + 菲涅尔边缘 + 内侧暗环 + 边缘色散 + 定向高光
-                    drawLiquidGlass(
-                        baseColor = glassBase,
-                        isDark = isDark,
-                        cornerRadiusPx = CapsuleCorner.toPx(),
-                        params = GlassParams.Capsule,
-                    )
-
-                    // 液滴指示器（在玻璃之上、内容之下）
-                    val pos = animatedPosState.value
-                    val count = items.size
-                    val padH = 6.dp.toPx()
-                    val padV = 5.dp.toPx()
-                    val slotWidth = (size.width - padH * 2f) / count
-                    val stretch = min(abs(pos - safeIndex), 1f) * 8.dp.toPx()
-                    val pillW = (slotWidth - 4.dp.toPx() + stretch).coerceAtLeast(36.dp.toPx())
-                    val pillH = size.height - padV * 2f
-                    val pillX = padH + slotWidth * pos + (slotWidth - pillW) / 2f
-                    val radius = CornerRadius(24.dp.toPx(), 24.dp.toPx())
-
-                    drawRoundRect(
-                        brush = Brush.verticalGradient(
-                            colors = listOf(dropletTop, dropletBottom),
-                            startY = padV,
-                            endY = padV + pillH,
-                        ),
-                        topLeft = Offset(pillX, padV),
-                        size = Size(pillW, pillH),
-                        cornerRadius = radius,
-                    )
-                    drawRoundRect(
-                        brush = Brush.verticalGradient(
-                            colors = listOf(dropletRimTop, dropletRimBottom),
-                            startY = padV,
-                            endY = padV + pillH,
-                        ),
-                        topLeft = Offset(pillX, padV),
-                        size = Size(pillW, pillH),
-                        cornerRadius = radius,
-                        style = Stroke(width = 0.8.dp.toPx()),
-                    )
-                }
-                .padding(horizontal = 6.dp, vertical = 5.dp),
+                .then(
+                    if (backdrop == null) {
+                        Modifier.shadow(
+                            elevation = 6.dp,
+                            shape = CapsuleShape,
+                            ambientColor = ShadowSoft,
+                            spotColor = ShadowSoft,
+                        )
+                    } else {
+                        Modifier
+                    }
+                ),
+            cornerRadius = CapsuleCorner,
+            isDark = isDark,
         ) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .drawBehind {
+                        // 只有退回绘制近似版时才画玻璃底；Prismal 版已经在下面有了
+                        if (backdrop == null) {
+                            drawLiquidGlass(
+                                baseColor = glassBase,
+                                isDark = isDark,
+                                cornerRadiusPx = CapsuleCorner.toPx(),
+                                params = GlassParams.Capsule,
+                            )
+                        }
+
+                        // 液滴指示器（在玻璃之上、内容之下）
+                        val pos = animatedPosState.value
+                        val count = items.size
+                        val padH = 6.dp.toPx()
+                        val padV = 5.dp.toPx()
+                        val slotWidth = (size.width - padH * 2f) / count
+                        val stretch = min(abs(pos - safeIndex), 1f) * 8.dp.toPx()
+                        val pillW = (slotWidth - 4.dp.toPx() + stretch).coerceAtLeast(36.dp.toPx())
+                        val pillH = size.height - padV * 2f
+                        val pillX = padH + slotWidth * pos + (slotWidth - pillW) / 2f
+                        val radius = CornerRadius(24.dp.toPx(), 24.dp.toPx())
+
+                        drawRoundRect(
+                            brush = Brush.verticalGradient(
+                                colors = listOf(dropletTop, dropletBottom),
+                                startY = padV,
+                                endY = padV + pillH,
+                            ),
+                            topLeft = Offset(pillX, padV),
+                            size = Size(pillW, pillH),
+                            cornerRadius = radius,
+                        )
+                        drawRoundRect(
+                            brush = Brush.verticalGradient(
+                                colors = listOf(dropletRimTop, dropletRimBottom),
+                                startY = padV,
+                                endY = padV + pillH,
+                            ),
+                            topLeft = Offset(pillX, padV),
+                            size = Size(pillW, pillH),
+                            cornerRadius = radius,
+                            style = Stroke(width = 0.8.dp.toPx()),
+                        )
+                    }
+                    .padding(horizontal = 6.dp, vertical = 5.dp),
+            ) {
             Row(modifier = Modifier.fillMaxSize()) {
                 items.forEachIndexed { index, item ->
                     val selected = index == safeIndex
@@ -292,6 +321,7 @@ fun LiquidGlassBottomBar(
         }
     }
 }
+}
 
 /**
  * 液态玻璃分段切换条（纯 Draw 阶段零重组）：
@@ -304,6 +334,13 @@ fun LiquidSegmentedBar(
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
     compact: Boolean = false,
+    /**
+     * 真折射的采样来源（可选）。
+     *
+     * 传了就换 Prismal 玻璃底，不传保持原来的绘制近似（默认，兼容所有调用方）。
+     * 注意：backdrop **不能**是包含本控件自身的图层，否则会递归采样。
+     */
+    backdrop: com.styropyr0.prismal.PrismalBackdrop? = null,
 ) {
     if (items.isEmpty()) return
     val isDark = ActivePalette.isDark
@@ -322,23 +359,25 @@ fun LiquidSegmentedBar(
         label = "segment_pos",
     )
 
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(outerRadius))
-            .drawBehind {
-                // 分段条用 segment 预设：低折射、低色散，靠 tint 提亮
-                drawLiquidGlass(
-                    baseColor = SurfaceMuted.copy(alpha = if (isDark) 0.72f else 0.80f),
-                    isDark = isDark,
-                    cornerRadiusPx = outerRadius.toPx(),
-                    params = GlassParams.Segment,
-                )
-                val pad = 3.dp.toPx()
-                val slotWidth = (size.width - pad * 2f) / items.size
-                val pos = animatedPosState.value
-                val x = pad + slotWidth * pos
-                val h = size.height - pad * 2f
+    val density = androidx.compose.ui.platform.LocalDensity.current
+
+    /** 底层的绘制：玻璃底 + 选中块。抽成 lambda 供两种容器复用。 */
+    val drawBase: androidx.compose.ui.graphics.drawscope.DrawScope.() -> Unit = {
+        if (backdrop == null) {
+            // 没有真折射来源：用绘制近似（原行为）
+            drawLiquidGlass(
+                baseColor = SurfaceMuted.copy(alpha = if (isDark) 0.72f else 0.80f),
+                isDark = isDark,
+                cornerRadiusPx = outerRadius.toPx(),
+                params = GlassParams.Segment,
+            )
+        }
+        // 选中块的滑块（两种模式共用）
+        val pad = 3.dp.toPx()
+        val slotWidth = (size.width - pad * 2f) / items.size
+        val pos = animatedPosState.value
+        val x = pad + slotWidth * pos
+        val h = size.height - pad * 2f
                 val r = CornerRadius(pillRadius.toPx(), pillRadius.toPx())
 
                 drawRoundRect(
@@ -366,10 +405,23 @@ fun LiquidSegmentedBar(
                     cornerRadius = r,
                     style = Stroke(width = 0.8.dp.toPx()),
                 )
-            }
-            .padding(3.dp),
-    ) {
-        Row(modifier = Modifier.fillMaxWidth().height(pillHeight)) {
+    }
+
+    if (backdrop != null) {
+        // 真折射版：Prismal 玻璃底 + 上面的滑块与文字
+        PrismalCapsuleBar(
+            backdrop = backdrop,
+            modifier = modifier.fillMaxWidth(),
+            cornerRadius = outerRadius,
+            isDark = isDark,
+        ) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .drawBehind(drawBase)
+                    .padding(3.dp),
+            ) {
+                Row(modifier = Modifier.fillMaxWidth().height(pillHeight)) {
             items.forEachIndexed { index, label ->
                 val selected = index == safeIndex
                 val textColor by animateColorAsState(
@@ -393,6 +445,48 @@ fun LiquidSegmentedBar(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                }
+                }
+            }
+        }
+        }  // 关闭 PrismalCapsuleBar 的 content lambda
+    } else {
+        /*
+         * 绘制近似版（无 backdrop 时的默认，与改造前完全一致）。
+         * 保留它既兼容所有老调用方，也能在没提供采样层时安全退化。
+         */
+        Box(
+            modifier = modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(outerRadius))
+                .drawBehind(drawBase)
+                .padding(3.dp),
+        ) {
+            Row(modifier = Modifier.fillMaxWidth().height(pillHeight)) {
+                items.forEachIndexed { index, label ->
+                    val selected = index == safeIndex
+                    val textColor by animateColorAsState(
+                        targetValue = if (selected) SemanticBlue else InkSecondary,
+                        animationSpec = tween(150),
+                        label = "seg_color_$index",
+                    )
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .bouncyClick(pressedScale = 0.95f) { onSelect(index) },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = label,
+                            style = (if (compact) TextCaption else TextBodySmall).copy(
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                            ),
+                            color = textColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
         }

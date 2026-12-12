@@ -1,12 +1,12 @@
 {
-  "versionCode": 36,
-  "versionName": "2.3.0",
-  "tagName": "v2.3.0",
-  "apkName": "xust-helper-v2.3.0-release.apk",
-  "apkUrl": "https://github.com/frantisheqgargula-afk/xust/releases/download/v2.3.0/xust-helper-v2.3.0-release.apk",
-  "apkSizeBytes": 19432174,
-  "sha256": "24E7462A69AD0359BBF28A838BA234EB0FBD433B9D5079C55F1C868DF06D69D7",
-  "htmlUrl": "https://github.com/frantisheqgargula-afk/xust/releases/tag/v2.3.0",
-  "publishedAt": "2026-12-12T18:10:00+08:00",
-  "changelog": "versionCode: 36\n\n本次是体验优化大版本：数据更可靠、反馈更清楚、启动更快，并新增崩溃日志与设置搜索。\n\n### 新增\n\n- 设置页搜索：顶部搜索框实时过滤设置项，输入关键词直接定位\n- 崩溃日志：异常退出时自动记录到本机（含版本/机型/系统/堆栈），设置页可导出\n- 自动备份：教务同步、恢复备份前自动快照，保留最近 3 份，可一键回滚\n- 上次同步时间：设置页显示课表与成绩最后同步时刻，过期标红提醒\n- 三步上手引导：首次使用给出「同步课表 → 开启提醒 → 添加小组件」路径\n- 同步可取消：同步中可点取消，取消后结果不会写入本机\n- 断网提示：无网络时顶部显示细条，联网后自动消失\n\n### 改进\n\n- 课表读取失败不再静默丢数据：解析失败保留 .corrupted 备份并明确告知\n- 启动更快：8 个数据文件改为后台载入，不再阻塞首屏\n- 切换标签页后滚动位置与展开状态保留\n- 错误提示改为人话：超时/断网/登录失效/服务器错误分别给出可行动指引\n- 通知权限改为有课表后才请求\n- 查询类网络操作偶发超时自动重试一次（提交类不重试）\n- 卡片与引导页加入轻微上浮动效，尊重系统移除动画设置\n\n### 修复\n\n- 修复白屏：v2.2.8 引入的背景层包裹导致页面内容不渲染\n\n### 提示\n\n- 液态玻璃真实折射开关仍为实验状态，会安全回退到绘制近似\n- 未改动学习通答题与课表数据格式，覆盖安装不影响已有数据\n- 新版首次启动会稍慢一次（需读入全部历史数据），之后恢复正常"
+  "versionCode": 40,
+  "versionName": "2.4.3",
+  "tagName": "v2.4.3",
+  "apkName": "xust-helper-v2.4.3-release.apk",
+  "apkUrl": "https://github.com/frantisheqgargula-afk/xust/releases/download/v2.4.3/xust-helper-v2.4.3-release.apk",
+  "apkSizeBytes": 20639872,
+  "sha256": "F88B4A5B7E01877650A4BFC40B3BB6AB6D02F8168ECE209D386F532859C10399",
+  "htmlUrl": "https://github.com/frantisheqgargula-afk/xust/releases/tag/v2.4.3",
+  "publishedAt": "2026-12-12T21:15:00+08:00",
+  "changelog": "versionCode: 40\n\n本次接入 Prismal 真实折射液态玻璃，底栏与设置搜索栏都能折射背后内容。\n\n### 新增\n\n- 真实折射液态玻璃：玻璃按背景像素计算折射，边缘有透镜弯曲与彩色色散，不再是半透明色块\n- 底部导航栏改为真玻璃：滚动课表时，课程卡片会从玻璃下方流过并被折射\n- 设置页悬浮玻璃搜索栏：固定在顶部，滚动设置项时内容从玻璃下流过，可实时搜索设置\n- 设置页外观与主题新增液态玻璃试片，可直观看到边缘折射效果\n\n### 改进\n\n- 液态玻璃按设备自动分档：Android 13 以上为着色器真折射，Android 12 为模糊，更低版本为磨砂\n- 玻璃在没有可用背景时自动回退为半透明底，保证文字始终清晰\n- 移除失效的 GLES 折射方案（会遮挡弹窗、曾导致白屏），改用纯 Compose 实现\n\n### 修复\n\n- 修复设置页顶部滚动时标题被遮挡的问题\n\n### 提示\n\n- 玻璃效果依赖 Android 版本，Android 12 以下为磨砂效果而非真折射\n- 未改动学习通答题与课表数据格式，覆盖安装不影响已有数据"
 }

@@ -1,4 +1,4 @@
-﻿import java.io.FileInputStream
+import java.io.FileInputStream
 import java.util.Properties
 
 plugins {
@@ -18,7 +18,13 @@ val keystoreProps = Properties().apply {
 android {
     namespace = "com.zhou.kebiao"
     compileSdk {
-        version = release(36) {
+        /*
+         * 37.1 而非 36.1：PrismalAGSL v1.0.8 的 AAR 声明
+         * "requires libraries and applications that depend on it to compile against
+         * version 37 or later"，低于 37 会在 checkDebugAarMetadata 阶段直接失败。
+         * targetSdk 仍保持 36，避免无意中切到 37 的新运行时行为。
+         */
+        version = release(37) {
             minorApiLevel = 1
         }
     }
@@ -27,8 +33,8 @@ android {
         applicationId = "com.xust.helper"
         minSdk = 26
         targetSdk = 36
-        versionCode = 36
-        versionName = "2.3.0"
+        versionCode = 40
+        versionName = "2.4.3"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -86,6 +92,8 @@ dependencies {
     implementation(libs.zxing.embedded)
     implementation(libs.alipay.sdk)
     implementation(libs.androidx.security.crypto)
+    // 液态玻璃（实验）：Compose 原生 AGSL 实现，替代此前失败的 GLES 方案
+    implementation(libs.prismal)
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
