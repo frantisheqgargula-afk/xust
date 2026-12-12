@@ -1,12 +1,12 @@
 {
-  "versionCode": 32,
-  "versionName": "2.2.7",
-  "tagName": "v2.2.7",
-  "apkName": "xust-helper-v2.2.7-release.apk",
-  "apkUrl": "https://github.com/frantisheqgargula-afk/xust/releases/download/v2.2.7/xust-helper-v2.2.7-release.apk",
-  "apkSizeBytes": 19350196,
-  "sha256": "EC77764C1DD4EB476971B39CD9AD8B1B845497C9A7072EC07967321085D4D492",
-  "htmlUrl": "https://github.com/frantisheqgargula-afk/xust/releases/tag/v2.2.7",
-  "publishedAt": "2026-12-12T13:12:00+08:00",
-  "changelog": "versionCode: 32\n\n本次把液态玻璃改成参数化光学系统，并补上了此前完全缺失的边缘色散。\n\n### 改进\n\n- 液态玻璃改为参数化：边缘厚度、折射强度、内部放大、色散、磨砂、染色全部可调\n- 新增边缘色散：玻璃边缘出现极细的暖红与冷蓝分离，这是真实玻璃最易被眼睛识别的特征\n- 新增内侧暗环：模拟全内反射，让玻璃边缘有厚度感而非单薄描边\n- 新增定向镜面高光：按光源方向在对应边缘形成渐变亮边，替代原来固定的一条白线\n- 磨砂量可调：磨砂越强噪点越密，观感更接近雾面\n\n### 修复\n\n- 修复底栏与分段条共用同一套参数的问题：现在分段条用低色散预设，避免切换控件看起来花哨\n- 修复玻璃边缘只有单一描边、缺少光学层次的问题\n\n### 提示\n\n- 光学参数取自 WebGL2 真实折射引擎的 14 套预设，本项目保持参数语义一致\n- 受 minSdk 26 限制，真实背景像素折射无法实现，用等效绘制近似\n- 未改动学习通答题与课表功能，覆盖安装不影响已有数据"
+  "versionCode": 33,
+  "versionName": "2.2.8",
+  "tagName": "v2.2.8",
+  "apkName": "xust-helper-v2.2.8-release.apk",
+  "apkUrl": "https://github.com/frantisheqgargula-afk/xust/releases/download/v2.2.8/xust-helper-v2.2.8-release.apk",
+  "apkSizeBytes": 19383022,
+  "sha256": "FAD2D91E209007B39B9D7060FC7AB3FAD91C67E937792B07F15ADDEBADBE32AE",
+  "htmlUrl": "https://github.com/frantisheqgargula-afk/xust/releases/tag/v2.2.8",
+  "publishedAt": "2026-12-12T14:05:00+08:00",
+  "changelog": "versionCode: 33\n\n本次接入 OpenGL ES 3.0 真实折射引擎，液态玻璃可以在绘制近似与真实折射之间切换。\n\n### 新增\n\n- 接入 GLES 3.0 真实折射渲染：玻璃按 SDF 距离场求法线，沿法线采样背后像素，边缘产生真实的背景扭曲\n- RGB 三通道错位采样实现色散，玻璃边缘出现真实的暖红与冷蓝分离\n- 完整还原 14 套光学预设的参数语义，含 capsule / segment / toggle / fab / loupe\n- 设置页新增液态玻璃真实折射实验开关，可随时在两种实现间切换\n- 切换后提供一键重启入口，避免手动退出应用\n\n### 改进\n\n- GL 渲染改为按需刷新：玻璃静止时不重绘，只在内容变化时渲染一帧（参考实现每帧强制重绘，会持续占用 GPU 并耗电）\n- 背景抓取尺寸严格对齐设备像素，修复形状坐标与 uniform 单位不一致导致的偏移\n- 多形状 uniform 数组按实际数量上传，为后续多形状融合预留能力\n\n### 修复\n\n- 修复参考实现里 uCenter 回退值单位错误（CSS 像素与设备像素混用）\n- 修复 GL 资源释放后状态未重置的问题\n\n### 提示\n\n- 真实折射需要独立的 GL 渲染层，可能盖住部分 Compose 弹窗；遇到遮挡请关闭该开关\n- 绘制近似版本仍为默认，零兼容风险；真实折射为实验特性，需手动开启\n- 未改动学习通答题与课表功能，覆盖安装不影响已有数据"
 }

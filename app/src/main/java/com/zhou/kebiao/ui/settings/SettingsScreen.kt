@@ -106,6 +106,8 @@ fun SettingsScreen(
     val timetable = state.timetable
     var editing by remember { mutableStateOf<SettingField?>(null) }
     var checkingUpdate by remember { mutableStateOf(false) }
+    // 液态玻璃引擎切换后需要重建 Activity 才能重新挂载 GLSurfaceView 层
+    var restartForGlassChange by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     val context = LocalContext.current
@@ -226,6 +228,44 @@ fun SettingsScreen(
                     onSelect = { idx -> state.updateDarkMode(darkOptions[idx]) },
                     compact = true,
                 )
+
+                Spacer(Modifier.height(14.dp))
+                // ---- 液态玻璃引擎（实验）----
+                var glGlass by remember {
+                    mutableStateOf(context.getSharedPreferences("ui_prefs", android.content.Context.MODE_PRIVATE).getBoolean(KEY_GLASS_GL, false))
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("液态玻璃 · 真实折射（实验）", style = TextItem, color = InkPrimary)
+                        Text(
+                            if (glGlass) {
+                                "当前为 GL 真实折射。若出现弹窗被底栏遮挡，请关闭此项"
+                            } else {
+                                "当前为绘制近似。开启后底栏使用 GLES 真实背景折射，观感更接近真实玻璃"
+                            },
+                            style = TextCaption,
+                            color = if (glGlass) Coral else InkTertiary,
+                        )
+                    }
+                    Switch(
+                        checked = glGlass,
+                        onCheckedChange = { on ->
+                            glGlass = on
+                            context.getSharedPreferences("ui_prefs", android.content.Context.MODE_PRIVATE)
+                                .edit().putBoolean(KEY_GLASS_GL, on).apply()
+                            // 需要重建 Activity 让 GLSurfaceView 层重新挂载
+                            restartForGlassChange = true
+                        },
+                    )
+                }
+                if (glGlass) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "提示：GL 折射会占用独立的渲染层，可能盖住部分弹窗；关闭后恢复绘制近似。切换需重启应用生效。",
+                        style = TextCaption,
+                        color = InkTertiary,
+                    )
+                }
             }
 
             HorizontalDivider(
@@ -645,6 +685,43 @@ fun SettingsScreen(
             },
         )
     }
+
+    // 切换到 GL 折射需要重建 Activity 才能重新挂载 GLSurfaceView 层
+    if (restartForGlassChange) {
+        AlertDialog(
+            shape = RoundedCornerShape(RadiusPanel),
+            onDismissRequest = { restartForGlassChange = false },
+            title = { Text("需要重启应用", style = TextTitle) },
+            text = {
+                Text(
+                    "液态玻璃引擎切换后需重启应用才能生效。\n" +
+                        "现在重启会保留所有数据。",
+                    style = TextBodySmall,
+                    color = InkSecondary,
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    restartForGlassChange = false
+                    val intent = context.packageManager
+                        .getLaunchIntentForPackage(context.packageName)
+                    intent?.addFlags(
+                        android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                            android.content.Intent.FLAG_ACTIVITY_NEW_TASK,
+                    )
+                    context.startActivity(intent)
+                    (context as? android.app.Activity)?.finishAffinity()
+                }) {
+                    Text("立即重启", style = TextItem, color = SemanticBlue)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { restartForGlassChange = false }) {
+                    Text("稍后", style = TextItem, color = InkTertiary)
+                }
+            },
+        )
+    }
 }
 
 @Composable
@@ -693,6 +770,9 @@ private fun ThemeSwatchCard(
         )
     }
 }
+
+/** 液态玻璃引擎开关的 SharedPreferences 键（与 AppRoot 共用） */
+const val KEY_GLASS_GL = "glass_gl_refraction"
 
 private enum class SettingField { SEMESTER_NAME, FIRST_MONDAY, TOTAL_WEEKS, WEBVPN_URL }
 

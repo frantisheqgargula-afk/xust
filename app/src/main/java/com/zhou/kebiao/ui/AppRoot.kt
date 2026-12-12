@@ -1,4 +1,4 @@
-package com.zhou.kebiao.ui
+﻿package com.zhou.kebiao.ui
 
 import android.Manifest
 import android.content.pm.PackageManager
@@ -73,6 +73,8 @@ import com.zhou.kebiao.ui.academic.ACADEMIC_SUB_GRADES
 import com.zhou.kebiao.ui.academic.ACADEMIC_SUB_ROOMS
 import com.zhou.kebiao.ui.academic.AcademicScreen
 import com.zhou.kebiao.ui.components.LiquidGlassBottomBar
+import com.zhou.kebiao.ui.components.glass.LiquidGlassNavBarGl
+import com.zhou.kebiao.ui.components.glass.GlassBackdropHost
 import com.zhou.kebiao.ui.components.LiquidNavItem
 import com.zhou.kebiao.ui.components.LocalBottomBarClearance
 import com.zhou.kebiao.ui.components.liquidTabTransitionSpec
@@ -106,6 +108,16 @@ const val TAB_ACADEMIC = 2
 const val TAB_LIFE = 3
 const val TAB_SETTINGS = 4
 
+/**
+ * 底部导航栏的玻璃实现。
+ *
+ * - [Optics]：Compose 绘制近似（默认）。零兼容风险，弹窗层级正常。
+ * - [GlRefraction]：GLES 3.0 真折射。观感最接近真实玻璃，
+ *   但需要一块独立的 GLSurfaceView 层，**会盖住 Compose 的 Dialog / Popup**。
+ *   因此默认关闭，由「设置」里的实验开关启用。
+ */
+enum class GlassEngine { Optics, GlRefraction }
+
 @Composable
 fun AppRoot(
     state: AppState? = null,
@@ -123,6 +135,24 @@ fun AppRoot(
     var tab by rememberSaveable { mutableIntStateOf(requestedTab) }
     var academicSubTab by rememberSaveable { mutableIntStateOf(requestedAcademicSubTab) }
     var lifeSubTab by rememberSaveable { mutableIntStateOf(requestedLifeSubTab) }
+
+    // ---- 液态玻璃引擎开关（实验）----
+    // GlRefraction 需要独立 GLSurfaceView 层，会盖住 Compose 弹窗，故默认关闭。
+    // 开关状态持久化在 ui_prefs，设置页可切换。
+    val glassPrefs = remember {
+        context.getSharedPreferences("ui_prefs", android.content.Context.MODE_PRIVATE)
+    }
+    var glassEngine by remember {
+        mutableStateOf(
+            if (glassPrefs.getBoolean(com.zhou.kebiao.ui.settings.KEY_GLASS_GL, false)) {
+                GlassEngine.GlRefraction
+            } else {
+                GlassEngine.Optics
+            },
+        )
+    }
+    // GL 折射需要「背后内容」的真实 View，由 GlassBackdropHost 提供
+    var glassBackdropView by remember { mutableStateOf<android.view.View?>(null) }
 
     LaunchedEffect(tabSignal) {
         if (tabSignal > 0) {
@@ -228,7 +258,19 @@ fun AppRoot(
     ) { inner ->
         Box(Modifier.fillMaxSize().padding(inner)) {
             CompositionLocalProvider(LocalBottomBarClearance provides 96.dp) {
-                AnimatedContent(
+                /**
+                 * 页面内容整体包进 GlassBackdropHost。
+                 *
+                 * 原因：GL 折射需要把「玻璃背后的像素」抓成 Bitmap，
+                 * 而只有真实的 android.view.View 才能 draw(Canvas)。
+                 * Compose 的绘制结果要到 AndroidView 边界才会落到 View 上，
+                 * 所以这里用一层 FrameLayout 承载内容，其 View 引用交给玻璃层做 backdrop。
+                 */
+                GlassBackdropHost(
+                    modifier = Modifier.fillMaxSize(),
+                    onViewReady = { glassBackdropView = it },
+                ) {
+                    AnimatedContent(
                     targetState = tab,
                     transitionSpec = { liquidTabTransitionSpec(targetState > initialState) },
                     label = "main_tab",
@@ -274,6 +316,7 @@ fun AppRoot(
                         )
                     }
                 }
+                }
             }
 
             // 悬浮玻璃栏下方的柔和背景渐隐，提升文字叠加可读性
@@ -289,12 +332,32 @@ fun AppRoot(
                     ),
             )
 
-            LiquidGlassBottomBar(
-                items = navItems,
-                selectedIndex = tab,
-                onSelect = { tab = it },
-                modifier = Modifier.align(Alignment.BottomCenter),
-            )
+            /**
+             * 底部导航栏。
+             *
+             * [glassEngine] 切换两套实现：
+             *  - [GlassEngine.Optics]（默认）：Compose 绘制近似，零兼容风险，
+             *    Dialog / Popup 层级正常。
+             *  - [GlassEngine.GlRefraction]：GLES 3.0 真折射，观感最接近真实玻璃，
+             *    但需要一块独立的 GLSurfaceView 层 —— 它会盖住 Compose 的弹窗，
+             *    因此仅在「设置 → 液态玻璃（实验）」开启时使用。
+             */
+            if (glassEngine == GlassEngine.GlRefraction) {
+                LiquidGlassNavBarGl(
+                    items = navItems,
+                    selectedIndex = tab,
+                    onSelect = { tab = it },
+                    backdropView = glassBackdropView,
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                )
+            } else {
+                LiquidGlassBottomBar(
+                    items = navItems,
+                    selectedIndex = tab,
+                    onSelect = { tab = it },
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                )
+            }
 
             if (appState.importing) {
                 Box(
