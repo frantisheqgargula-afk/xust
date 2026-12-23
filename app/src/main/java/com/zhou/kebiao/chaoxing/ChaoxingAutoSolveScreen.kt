@@ -83,6 +83,8 @@ fun ChaoxingAutoSolveScreen(
     onClose: () -> Unit,
     onOpenAiSettings: () -> Unit,
     onClearBank: () -> Unit = {},
+    /** 用于加载题干图片（带登录态） */
+    cookies: Map<String, String> = emptyMap(),
 ) {
     val total = if (ui.total > 0) ui.total else session.questions.size
     val progress = if (total == 0) 0f else ui.done.toFloat() / total
@@ -112,10 +114,16 @@ fun ChaoxingAutoSolveScreen(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("共 $total 题", style = TextCaption, color = InkTertiary)
                 Spacer(Modifier.width(10.dp))
-                Text("已解 ${ui.done}", style = TextCaption, color = SemanticBlue)
-                if (ui.unansweredCount > 0) {
-                    Spacer(Modifier.width(10.dp))
-                    Text("失败 ${ui.unansweredCount}", style = TextCaption, color = Coral)
+                // 计数口径：running 时 done 是"已处理进度"；结束后必须用 solved 的
+                // answeredCount 才与下方「失败 N」对得上（否则 10 题会显示成 10+1）。
+                if (ui.running) {
+                    Text("进行中 ${ui.done}/$total", style = TextCaption, color = SemanticBlue)
+                } else {
+                    Text("已解 ${ui.answeredCount}", style = TextCaption, color = SemanticBlue)
+                    if (ui.unansweredCount > 0) {
+                        Spacer(Modifier.width(10.dp))
+                        Text("失败 ${ui.unansweredCount}", style = TextCaption, color = Coral)
+                    }
                 }
                 Spacer(Modifier.weight(1f))
                 // 版本号直接显示在界面上：避免"装了新包但看起来没变化"的排查黑洞
@@ -195,7 +203,7 @@ fun ChaoxingAutoSolveScreen(
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                items(list, key = { it.qid }) { s -> SolveRow(s, session) }
+                items(list, key = { it.qid }) { s -> SolveRow(s, session, cookies) }
             }
         }
 
@@ -206,8 +214,38 @@ fun ChaoxingAutoSolveScreen(
         }
 
         // ---------- 底部操作 ----------
-        Row(
+        /*
+         * 缓存提示必须独占一行放在按钮行「上面」。
+         * 之前它和两个按钮挤在同一个 Row 里，被 `weight(1f)` 的按钮挤成窄条，
+         * 文字竖排到屏幕边缘（真机截图右侧那一列竖字就是它）。
+         */
+        Column(
             Modifier.fillMaxWidth().background(Surface).padding(horizontal = 12.dp, vertical = 10.dp),
+        ) {
+        if (ui.cacheCount > 0 && !ui.running) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    "本次有 ${ui.cacheCount} 题来自本地缓存。若怀疑缓存已被污染，可清空后重解。",
+                    style = TextCaption,
+                    color = InkTertiary,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    "清空并重解",
+                    style = TextCaption.copy(fontWeight = FontWeight.SemiBold),
+                    color = Coral,
+                    modifier = Modifier
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                        .clickable(onClick = onClearBank),
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+        }
+        Row(
+            Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -238,24 +276,7 @@ fun ChaoxingAutoSolveScreen(
                     ActionButton("AI 设置", enabled = !ui.running, weight = 0.5f, filled = false, onClick = onOpenAiSettings)
                 }
             }
-            // 缓存命中的答案 confidence 恒为 1.0，会绕过所有告警。
-            // 逐个清除太麻烦，这里给一个显式出口：清空本地答案库后重新求解。
-            if (ui.cacheCount > 0 && !ui.running) {
-                Text(
-                    "本次有 ${ui.cacheCount} 题来自本地缓存。若怀疑缓存已被污染，可清空后重解。",
-                    style = TextCaption,
-                    color = InkTertiary,
-                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
-                )
-                Text(
-                    "清空本地答案库并重新求解",
-                    style = TextCaption.copy(fontWeight = FontWeight.SemiBold),
-                    color = Coral,
-                    modifier = Modifier
-                        .padding(horizontal = 4.dp, vertical = 2.dp)
-                        .clickable(onClick = onClearBank),
-                )
-            }
+        }
         }
     }
 }
@@ -333,7 +354,11 @@ private fun ResultSummary(r: ChaoxingAutoSolve.SolveResult) {
 }
 
 @Composable
-private fun SolveRow(s: ChaoxingAutoSolve.QuestionSolve, session: WorkSession) {
+private fun SolveRow(
+    s: ChaoxingAutoSolve.QuestionSolve,
+    session: WorkSession,
+    cookies: Map<String, String> = emptyMap(),
+) {
     val q = session.questions.firstOrNull { it.qid == s.qid }
     val (label, color) = when {
         !s.answered -> "未答" to Coral
@@ -354,16 +379,28 @@ private fun SolveRow(s: ChaoxingAutoSolve.QuestionSolve, session: WorkSession) {
             Column(Modifier.weight(1f)) {
                 val stem = q?.stemText?.takeIf { it.isNotBlank() }
                 val hasImg = q?.stemImages?.isNotEmpty() == true
-                Text(
-                    when {
-                        stem != null -> stem
-                        hasImg -> "（图片题干）"
-                        else -> "⚠ 未解析到题干（解析器不匹配当前页面结构）"
-                    },
-                    style = TextBodySmall,
-                    color = if (stem == null && !hasImg) Coral else InkSecondary,
-                    maxLines = 2, overflow = TextOverflow.Ellipsis,
-                )
+                if (stem != null) {
+                    Text(
+                        stem,
+                        style = TextBodySmall,
+                        color = InkSecondary,
+                        maxLines = 4, overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (hasImg) {
+                    // 图片题干：直接把题目图片显示出来，不再只写一行「（图片题干）」
+                    Spacer(Modifier.height(4.dp))
+                    q?.stemImages?.take(2)?.forEach { url ->
+                        WorkImage(url, cookies, Modifier.padding(vertical = 2.dp))
+                    }
+                }
+                if (stem == null && !hasImg) {
+                    Text(
+                        "⚠ 未解析到题干（解析器不匹配当前页面结构）",
+                        style = TextBodySmall, color = Coral,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    )
+                }
                 if (s.answered) {
                     Spacer(Modifier.height(2.dp))
                     Text(

@@ -79,23 +79,104 @@ class ChaoxingWorkApi(private val api: ChaoxingApi = ChaoxingApi()) {
     ): WorkSubmitOutcome = withContext(Dispatchers.IO) {
         if (cookies.isEmpty()) throw ChaoxingSessionExpiredException("尚未登录学习通")
         val client = api.workClient(cookies)
-        val form = buildSubmitForm(session, answers)
-        val body = FormBody.Builder().apply {
-            form.forEach { (k, v) -> add(k, v) }
-        }.build()
-        val req = Request.Builder()
-            .url(URL_SUBMIT)
-            .header("User-Agent", ChaoxingApi.UA)
-            .header("Accept-Language", "zh-CN,zh;q=0.9")
-            .header("X-Requested-With", "XMLHttpRequest")
-            .header("Origin", "https://mooc1.chaoxing.com")
-            .header("Referer", session.taskUrl)
-            .post(body)
-            .build()
-        client.newCall(req).execute().use { resp ->
-            val text = resp.body?.string().orEmpty()
-            ChaoxingWorkResultParser.parseSubmitResponse(text)
+
+        /**
+         * 两次尝试：
+         *  1) 页面全部隐藏字段 + 答案（原样照搬表单，通常能成功）
+         *  2) 失败后改用「最小字段集」重试 —— 只发两条开源实现都发的字段，
+         *     并去掉页面里可能与本次提交不匹配的上传/校验令牌
+         *     （uploadTimeStamp / uploadEnc / matchEnc / standardEnc / cfid 等）。
+         *
+         * 为什么要有第 2 次：服务端对"参数不匹配"只回一句"作业提交失败！"，
+         * 没有任何字段级提示。第一次失败说明没交上去，重试不会造成重复提交。
+         */
+        fun post(form: Map<String, String>): WorkSubmitOutcome {
+            val body = FormBody.Builder().apply {
+                form.forEach { (k, v) -> add(k, v) }
+            }.build()
+            val req = Request.Builder()
+                .url(URL_SUBMIT)
+                .header("User-Agent", ChaoxingApi.UA)
+                .header("Accept", "application/json, text/javascript, */*; q=0.01")
+                .header("Accept-Language", "zh-CN,zh;q=0.9")
+                .header("X-Requested-With", "XMLHttpRequest")
+                .header("Origin", "https://mooc1.chaoxing.com")
+                .header("Referer", session.taskUrl)
+                .post(body)
+                .build()
+            return client.newCall(req).execute().use { resp ->
+                val text = resp.body?.string().orEmpty()
+                android.util.Log.d(
+                    "ChaoxingWorkSubmit",
+                    "submit http=${resp.code} fields=${form.size} body=${text.take(400)}",
+                )
+                ChaoxingWorkResultParser.parseSubmitResponse(text, resp.code)
+            }
         }
+
+        val first = post(buildSubmitForm(session, answers))
+        if (first.ok) return@withContext first
+
+        // 已经明确是"已提交/次数用尽"之类的业务拒绝时，再试也没意义
+        val refuseRetry = listOf("已提交", "已经提交", "次数", "截止", "未开始", "已结束")
+            .any { first.message.contains(it) }
+        if (refuseRetry) return@withContext first
+
+        val second = post(buildMinimalSubmitForm(session, answers))
+        if (second.ok) return@withContext second
+        // 两次都失败：把两边的原文都带回去，便于定位
+        second.copy(
+            message = listOf(first.message, second.message)
+                .filter { it.isNotBlank() }
+                .distinct()
+                .joinToString(" / ")
+                .ifBlank { "服务端未返回成功" },
+            raw = "①${first.raw}\n②${second.raw}",
+        )
+    }
+
+    /**
+     * 最小字段集（对齐 yatori-go-core / Samueli924/chaoxing 两套可运行实现）。
+     *
+     * 刻意**不**发送页面里的 uploadTimeStamp / uploadEnc / matchEnc / standardEnc /
+     * cfid / mooc2 / limitWorkSubmitTimes：这些是上传附件与页面校验用的令牌，
+     * 用旧页面抓到的值提交有可能让服务端整体判失败。
+     */
+    fun buildMinimalSubmitForm(
+        session: WorkSession,
+        answers: Map<String, String>,
+    ): LinkedHashMap<String, String> {
+        val f = session.form
+        val out = LinkedHashMap<String, String>()
+        out["pyFlag"] = ""
+        out["courseId"] = f["courseId"].orEmpty()
+        out["classId"] = f["classId"].orEmpty()
+        out["api"] = f["api"].orEmpty().ifBlank { "1" }
+        out["workAnswerId"] = f["workAnswerId"].orEmpty()
+        // 两条参考实现都会带 answerId；页面若未提供，用 workAnswerId 兜底
+        out["answerId"] = f["answerId"]?.takeIf { it.isNotBlank() }
+            ?: f["workAnswerId"].orEmpty()
+        out["totalQuestionNum"] = f["totalQuestionNum"].orEmpty()
+        out["fullScore"] = f["fullScore"].orEmpty().ifBlank { "100.0" }
+        out["knowledgeid"] = f["knowledgeid"].orEmpty().ifBlank { "0" }
+        out["oldSchoolId"] = f["oldSchoolId"].orEmpty()
+        out["oldWorkId"] = f["oldWorkId"].orEmpty()
+        out["jobid"] = f["jobid"].orEmpty()
+        out["workRelationId"] = f["workRelationId"].orEmpty()
+        out["enc"] = f["enc"].orEmpty()
+        out["enc_work"] = f["enc_work"].orEmpty()
+        out["userId"] = f["userId"].orEmpty()
+        out["cpi"] = f["cpi"].orEmpty()
+        out["workTimesEnc"] = f["workTimesEnc"].orEmpty()
+        // randomOptions 固定 false：参考实现用 data 字母提交答案，这里保持一致
+        out["randomOptions"] = "false"
+        out["isAccessibleCustomFid"] = f["isAccessibleCustomFid"].orEmpty().ifBlank { "0" }
+        session.questions.forEach { q ->
+            out["answer${q.qid}"] = answers[q.qid].orEmpty()
+            out["answertype${q.qid}"] = session.answerTypeFor(q)
+        }
+        out["answerwqbid"] = session.questions.joinToString(",") { it.qid } + ","
+        return out
     }
 
     /**

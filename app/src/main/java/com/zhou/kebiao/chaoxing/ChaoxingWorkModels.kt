@@ -162,6 +162,13 @@ data class WorkSubmitOutcome(
     val resultUrl: String = "",
     /** 部分测验交卷即返回分数 */
     val score: String = "",
+    /**
+     * 服务端原始响应（截断）。交卷失败时用来定位：光有 msg（如"作业提交失败！"）
+     * 说明不了任何问题，原文里通常带 errorCode / 具体校验信息。
+     */
+    val raw: String = "",
+    /** HTTP 状态码，0 表示请求根本没发出去 */
+    val httpCode: Int = 0,
 )
 
 /** 单题的判分结果（得分页解析而来）。 */

@@ -171,7 +171,16 @@ class ChaoxingAutoSolve(
         if (!outcome.ok) {
             return SolveResult(
                 submitOk = false,
-                message = outcome.message.ifBlank { "服务端未返回成功" },
+                /*
+                 * 只显示服务端的 msg 是没法排障的（多数情况就是一句"作业提交失败！"）。
+                 * 这里把 HTTP 码与服务端原文（截断）一并带出来，用户截图就能定位。
+                 */
+                message = buildString {
+                    append(outcome.message.ifBlank { "服务端未返回成功" })
+                    if (outcome.httpCode > 0) append("（HTTP ${outcome.httpCode}）")
+                    val raw = outcome.raw.replace('\n', ' ').replace('\r', ' ').trim()
+                    if (raw.isNotBlank()) append("\n服务端原文：").append(raw.take(220))
+                },
                 solved = solved,
                 fullScore = session.fullScore,
             )
@@ -257,6 +266,8 @@ class ChaoxingAutoSolve(
             msg.startsWith("模型返回无法解析为答案") -> msg
             msg.startsWith("模型表示无法读取图片") -> msg
             msg.startsWith("题干图片全部取图失败") -> msg
+            msg.startsWith("模型输出被截断") -> msg
+            msg.startsWith("模型没有返回答案内容") -> msg
             msg.contains("content_filter") -> msg
             msg.contains("401") -> "API Key 无效或被中转拒绝（401）"
             msg.contains("403") -> "无权访问该模型（403）"

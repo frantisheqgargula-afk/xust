@@ -30,17 +30,18 @@ class ChaoxingAiAnswerTest {
 
     @Test
     fun `选项按data升序排序`() {
-        // 真实页面的 data 由 num_option 文本生成，本身有序；
-        // sortedOptionsByData 仍做一次排序保证确定性。
+        // randomOptions 乱序：display 是卷面显示字幕 A/B/C/D，data 才是提交键（页面 data 属性）。
+        // 本 fixture 的 2001 题：显示 A/B/C/D 对应 data C/A/B/D。
         val q1 = q("2001")
-        assertEquals(listOf("A", "B", "C", "D"), q1.options.map { it.data })
+        assertEquals(listOf("A", "B", "C", "D"), q1.options.map { it.display })
+        assertEquals(listOf("C", "A", "B", "D"), q1.options.map { it.data })
         assertEquals(listOf("A", "B", "C", "D"), q1.sortedOptionsByData().map { it.data })
     }
 
     @Test
     fun `序号直接对应data字母`() {
         val q1 = q("2001")
-        // data == display 时，序号 i 就是第 i 个字母
+        // sortedOptionsByData 按 data 排序后，序号 i 对应第 i 个 data 字母（与 display 无关）
         assertEquals("A", q1.picksToAnswer(listOf(0)))
         assertEquals("C", q1.picksToAnswer(listOf(2)))
         assertEquals("D", q1.picksToAnswer(listOf(3)))

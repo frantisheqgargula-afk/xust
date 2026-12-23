@@ -20,14 +20,14 @@ class ChaoxingWorkAnswerTest {
 
     @Test
     fun `单选取data值提交`() {
-        // 真实页面 data 由 num_option 文本生成，data == display。
-        // compileWorkAnswers 一律用 data，保证即使将来页面提供独立 data 也不会用错。
+        // randomOptions 乱序：显示字母是 A 的选项，提交键是页面 data 属性（本 fixture 为 C）。
+        // compileWorkAnswers 一律用 data，保证不会把卷面显示字母当答案提交。
         val q1 = session.questions.first { it.qid == "2001" }
         val optA = q1.options.first { it.display == "A" }
-        assertEquals("A", optA.data)
+        assertEquals("C", optA.data)
 
         val answers = compileWorkAnswers(session.questions, mapOf("2001" to setOf(optA.data)))
-        assertEquals("A", answers["2001"])
+        assertEquals("C", answers["2001"])
     }
 
     @Test

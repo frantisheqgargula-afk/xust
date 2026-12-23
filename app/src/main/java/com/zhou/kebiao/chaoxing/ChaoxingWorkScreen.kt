@@ -298,6 +298,7 @@ fun ChaoxingWorkScreen(
         WorkWrongListDialog(
             session = session,
             result = graded,
+            cookies = cookies,
             onDismiss = { ui = ui.copy(showWrongDialog = false) },
         )
     }

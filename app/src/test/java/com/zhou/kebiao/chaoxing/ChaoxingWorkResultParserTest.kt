@@ -104,17 +104,77 @@ class ChaoxingWorkResultParserTest {
     }
 
     @Test
+    fun `答案相同即使页面有错字标记也判对`() {
+        // 页面里"错"字可能来自选项/图示，不再让标记覆盖答案比对
+        val html = """
+            <div class="padBom50 questionLi">
+              <input type="hidden" typeName="单选题" id="question9201" value="9201">
+              <span>下列说法错误的是（ ）</span>
+              <span class="cuo">错</span>
+              <span>我的答案：A</span>
+              <span>正确答案：A</span>
+            </div>
+            <div class="ZyBottom"></div>
+        """.trimIndent()
+        val r = ChaoxingWorkResultParser.parseResultPage(html)
+        assertEquals(true, r.questions[0].correct)
+    }
+
+    @Test
+    fun `多选答案顺序不同仍判对`() {
+        val html = """
+            <div class="padBom50 questionLi">
+              <input type="hidden" typeName="多选题" id="question9202" value="9202">
+              <span>我的答案：DB</span>
+              <span>正确答案：BD</span>
+            </div>
+            <div class="ZyBottom"></div>
+        """.trimIndent()
+        val r = ChaoxingWorkResultParser.parseResultPage(html)
+        assertEquals(true, r.questions[0].correct)
+    }
+
+    @Test
+    fun `判断题true与对视为同一答案`() {
+        assertEquals("true", ChaoxingWorkResultParser.normalizeAnswer("对"))
+        assertEquals("false", ChaoxingWorkResultParser.normalizeAnswer("错误"))
+        val html = """
+            <div class="padBom50 questionLi">
+              <input type="hidden" typeName="判断题" id="question9203" value="9203">
+              <span>我的答案：true</span>
+              <span>正确答案：对</span>
+            </div>
+            <div class="ZyBottom"></div>
+        """.trimIndent()
+        val r = ChaoxingWorkResultParser.parseResultPage(html)
+        assertEquals(true, r.questions[0].correct)
+    }
+
+    @Test
     fun `正文里的对错字样不被误判为标记`() {
         val html = """
             <div class="padBom50 questionLi">
               <input type="hidden" typeName="判断题" id="question9100" value="9100">
+              <span>这道题的说法是对还是错？</span>
+            </div>
+            <div class="ZyBottom"></div>
+        """.trimIndent()
+        val r = ChaoxingWorkResultParser.parseResultPage(html)
+        assertNull("正文含'对/错'不应判定为答对或答错", r.questions[0].correct)
+    }
+
+    @Test
+    fun `判断题答案对错不同判错`() {
+        val html = """
+            <div class="padBom50 questionLi">
+              <input type="hidden" typeName="判断题" id="question9101" value="9101">
               <span>我的答案：对</span>
               <span>正确答案：错</span>
             </div>
             <div class="ZyBottom"></div>
         """.trimIndent()
         val r = ChaoxingWorkResultParser.parseResultPage(html)
-        assertNull("正文含'对/错'不应判定为答对或答错", r.questions[0].correct)
+        assertEquals(false, r.questions[0].correct)
     }
 
     @Test

@@ -59,14 +59,14 @@ object ChaoxingWorkResultParser {
     )
 
     private val MY_ANSWER = listOf(
-        Regex("我的答案[:：]?\\s*([A-Za-z,，\\s]+)"),
-        Regex("你的答案[:：]?\\s*([A-Za-z,，\\s]+)"),
+        Regex("我的答案[:：]?\\s*([A-Za-z,，\\s对错正确无误√×✓✗]+)"),
+        Regex("你的答案[:：]?\\s*([A-Za-z,，\\s对错正确无误√×✓✗]+)"),
         Regex("\"myAnswer\"\\s*:\\s*\"([^\"]*)\""),
         Regex("userAnswer[\"'\\s:=]+\"?([^\"<,]*)"),
     )
     private val RIGHT_ANSWER = listOf(
-        Regex("正确答案[:：]?\\s*([A-Za-z,，\\s]+)"),
-        Regex("标准答案[:：]?\\s*([A-Za-z,，\\s]+)"),
+        Regex("正确答案[:：]?\\s*([A-Za-z,，\\s对错正确无误√×✓✗]+)"),
+        Regex("标准答案[:：]?\\s*([A-Za-z,，\\s对错正确无误√×✓✗]+)"),
         Regex("\"rightAnswer\"\\s*:\\s*\"([^\"]*)\""),
         Regex("answerKey[\"'\\s:=]+\"?([^\"<,]*)"),
     )
@@ -82,8 +82,13 @@ object ChaoxingWorkResultParser {
     private fun firstMatch(text: String, patterns: List<Regex>): String? =
         patterns.firstNotNullOfOrNull { p -> p.find(text)?.groupValues?.get(1)?.trim() }
 
-    /** 交卷接口的直接响应（可能是 JSON，也可能是 HTML）。 */
-    fun parseSubmitResponse(body: String): WorkSubmitOutcome {
+    /**
+     * 交卷接口的直接响应（可能是 JSON，也可能是 HTML）。
+     *
+     * 失败时把原始响应一并带出（截断 400 字）：服务端的 msg 往往只有一句
+     * "作业提交失败！"，真正原因（errorCode / 校验细节）只在原文里。
+     */
+    fun parseSubmitResponse(body: String, httpCode: Int = 0): WorkSubmitOutcome {
         val ok = body.contains("\"status\":true") || body.contains("\"status\": true")
         val msg = firstMatch(body, listOf(
             Regex("\"msg\"\\s*:\\s*\"([^\"]*)\""),
@@ -94,7 +99,14 @@ object ChaoxingWorkResultParser {
             Regex("\"redirectUrl\"\\s*:\\s*\"([^\"]*)\""),
         )).orEmpty()
         val score = firstMatch(body, SCORE_PATTERNS).orEmpty()
-        return WorkSubmitOutcome(ok = ok, message = msg, resultUrl = resultUrl, score = score)
+        return WorkSubmitOutcome(
+            ok = ok,
+            message = msg,
+            resultUrl = resultUrl,
+            score = score,
+            raw = body.take(400),
+            httpCode = httpCode,
+        )
     }
 
     /**
@@ -116,10 +128,23 @@ object ChaoxingWorkResultParser {
 
             val markedRight = MARK_RIGHT.any { it.containsMatchIn(block) }
             val markedWrong = MARK_WRONG.any { it.containsMatchIn(block) }
-            val correct: Boolean? = when {
-                markedWrong -> false
-                markedRight -> true
-                else -> null   // 未标注：不猜，交给 UI 显示为中立
+            val myAns = firstMatch(block, MY_ANSWER).orEmpty()
+            val rightAns = firstMatch(block, RIGHT_ANSWER).orEmpty()
+            /*
+             * 对错判定要**优先比对「我的答案」与「正确答案」**，而不是靠图标/文字标记。
+             *
+             * 真机事故：页面里"错"字也会出现在题干/选项（判断题的选项就叫"错"），
+             * 旧逻辑 `markedWrong` 一命中就判错 → 全对却显示有错题。
+             * 只有答案缺失时才退回到标记判定。
+             */
+            val correct: Boolean? = if (myAns.isNotBlank() && rightAns.isNotBlank()) {
+                normalizeAnswer(myAns) == normalizeAnswer(rightAns)
+            } else {
+                when {
+                    markedWrong -> false
+                    markedRight -> true
+                    else -> null   // 未标注：不猜，交给 UI 显示为中立
+                }
             }
 
             WorkQuestionResult(
@@ -146,4 +171,21 @@ object ChaoxingWorkResultParser {
 
     private fun plain(raw: String): String =
         ChaoxingParser.htmlUnescape(TAG.replace(raw, " ")).replace(WS, " ").trim()
+
+    /**
+     * 归一化答案文本，便于比较：
+     *  - 大小写、空白、标点忽略
+     *  - 多选按字母排序（"ABD" == "DBA"）
+     *  - 判断题的中英文写法统一（对/正确/√/true ↔ true，错/错误/×/false ↔ false）
+     */
+    internal fun normalizeAnswer(raw: String): String {
+        val t = raw.trim().lowercase().replace(Regex("\\s+"), "")
+        if (t.isEmpty()) return ""
+        return when (t) {
+            "true", "对", "正确", "√", "✓", "是", "t" -> "true"
+            "false", "错", "错误", "×", "✗", "否", "f" -> "false"
+            else -> t.filter { it in 'a'..'z' || it in '0'..'9' }
+                .toCharArray().sorted().joinToString("")
+        }
+    }
 }

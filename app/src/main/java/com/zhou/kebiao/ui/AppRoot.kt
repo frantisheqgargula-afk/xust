@@ -611,6 +611,7 @@ private fun WorkFlowOverlay(state: AppState, flow: WorkFlowState) {
             ChaoxingAutoSolveScreen(
             session = session,
             ui = ui,
+            cookies = cookies,
             onSolve = {
                 scope.launch {
                     ui = ui.copy(

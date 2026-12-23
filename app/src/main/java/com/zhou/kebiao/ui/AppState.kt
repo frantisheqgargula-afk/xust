@@ -1,4 +1,4 @@
-﻿package com.zhou.kebiao.ui
+package com.zhou.kebiao.ui
 
 import android.content.Context
 import android.graphics.Bitmap
@@ -159,6 +159,14 @@ class AppState(
                 )
             }
         }
+        /*
+         * 真实课表载入后必须重算当前周。
+         *
+         * currentWeek 的初值是用「默认课表」算的（totalWeeks=16），
+         * 异步载入后若不重算，第 16 周之后会被 coerceIn(1, 16) 永远钉在 16。
+         * 真机现象：清理后台再进课表页，显示停在 16 周而不是本周。
+         */
+        refreshCurrentWeek()
 
         // ---- 其余数据：损坏时静默回退（这些可从服务器重新同步，风险较低）----
         gradeBook = runCatching { gradeStore.load() }.getOrDefault(GradeBook())
@@ -169,6 +177,12 @@ class AppState(
         emptyRoomCache = runCatching { emptyRoomStore.load() }.getOrDefault(EmptyRoomCache())
 
         hydrated = true
+    }
+
+    /** 按当前课表重新计算「本周」并夹到合法范围。 */
+    private fun refreshCurrentWeek() {
+        currentWeek = weekOf(timetable.firstMondayDate(), LocalDate.now())
+            .coerceIn(1, timetable.totalWeeks)
     }
 
     /**

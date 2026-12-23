@@ -185,6 +185,8 @@ fun WorkWrongListDialog(
     session: WorkSession,
     result: WorkResult,
     onDismiss: () -> Unit,
+    /** 用于加载题干图片（带登录态） */
+    cookies: Map<String, String> = emptyMap(),
 ) {
     val wrong = result.wrongQuestions
 
@@ -222,9 +224,12 @@ fun WorkWrongListDialog(
                             if (stem != null) {
                                 Spacer(Modifier.height(4.dp))
                                 Text(stem, style = TextBodySmall, color = InkPrimary)
-                            } else if (q != null && q.stemImages.isNotEmpty()) {
+                            }
+                            if (q != null && q.stemImages.isNotEmpty()) {
                                 Spacer(Modifier.height(4.dp))
-                                Text("（图片题干，请在原卷查看）", style = TextCaption, color = InkTertiary)
+                                q.stemImages.take(2).forEach { url ->
+                                    WorkImage(url, cookies, Modifier.padding(vertical = 2.dp))
+                                }
                             }
                             if (r.myAnswer.isNotBlank()) {
                                 Spacer(Modifier.height(6.dp))

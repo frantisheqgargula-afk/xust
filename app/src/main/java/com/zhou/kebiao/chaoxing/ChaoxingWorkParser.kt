@@ -68,7 +68,9 @@ object ChaoxingWorkParser {
     private val OPT_LETTER_TEXT = Regex(
         "class=\"[^\"]*(?:num_option|num_option_dx)[^\"]*\"[^>]*>([^<]*)<"
     )
-    private val OPT_LETTER_DATA = Regex("\\bdata=\"([A-Za-z])\"")
+    // 允许 true/false：判断题的选项是 <span class="num_option" data="true">…</span>，
+    // 旧正则只认单字母，导致判断题的 data 永远取不到、提交值退化成 A/B。
+    private val OPT_LETTER_DATA = Regex("\\bdata=\"([A-Za-z]+)\"")
     /** 选项正文：去掉字母后的剩余文本 */
     private val OPT_TEXT_CLASS = Regex("class=\"[^\"]*answer_p[^\"]*\"[^>]*>([\\s\\S]*?)</div>")
 
@@ -272,7 +274,7 @@ object ChaoxingWorkParser {
             ?.replace(".", "")
             ?.trim()
             ?.takeIf { it.isNotEmpty() }
-        val letterData = OPT_LETTER_DATA.find(chunk)?.groupValues?.get(1)
+        val letterData = OPT_LETTER_DATA.find(chunk)?.groupValues?.get(1)?.trim()?.uppercase()
         val display = letterText ?: letterData ?: return null
 
         val bodyText = OPT_TEXT_CLASS.find(chunk)?.groupValues?.get(1)?.let { cleanInline(it) }
@@ -282,7 +284,10 @@ object ChaoxingWorkParser {
                 cleanInline(noLetter)
             }
         val img = extractImageUrls(chunk).firstOrNull().orEmpty()
-        return WorkOption(display = display, data = display, text = bodyText, imageUrl = img)
+        // 真实页面 randomOptions 乱序时 num_option 的文本是显示字母，data 属性才是提交用字母
+        // 例：<span data="D" class="num_option fl">A</span>，display=A、data=D。
+        // 旧实现把 data 也写成 display，导致提交字母与服务器答案键错位，10 题随机乱序约只对 3 题（30 分）。
+        return WorkOption(display = display, data = letterData ?: display, text = bodyText, imageUrl = img)
     }
 
     /**
@@ -290,6 +295,16 @@ object ChaoxingWorkParser {
      * 其余题若字母不是 A-Z（例如被加密字体替换），按出现顺序赋 A/B/C/D。
      */
     private fun normalizeLetters(options: List<WorkOption>): List<WorkOption> {
+        // 判断题（真实页面）：data="true"/"false"，可见文本可能是「对/错」也可能是「A/B」。
+        // 先按 data 认出来，避免可见字母 A/B 把提交值带成 "A"/"B"（服务端只认 true/false）。
+        val yesData = options.firstOrNull { it.data.equals("true", ignoreCase = true) }
+        val noData = options.firstOrNull { it.data.equals("false", ignoreCase = true) }
+        if (options.size == 2 && yesData != null && noData != null) {
+            return listOf(
+                yesData.copy(display = "对", data = "true"),
+                noData.copy(display = "错", data = "false"),
+            )
+        }
         if (options.size == 2) {
             val yes = options.firstOrNull { it.display.contains("对") || it.display.contains("正") || it.display.contains("是") }
             val no = options.firstOrNull { it.display.contains("错") || it.display.contains("否") }
@@ -302,11 +317,18 @@ object ChaoxingWorkParser {
         }
         return options.mapIndexed { i, o ->
             val letter = o.display.trim()
+            // 提交用的 data 以页面 data 属性为准（randomOptions 乱序时它与 display 不同），
+            // 没有 data 属性时才退回 display。
+            // 之前这里无条件 data = display，把 parseOneOption 刚解析出的真实 data 又覆盖掉了。
+            val dataLetter = o.data.trim().uppercase().takeIf { it.matches(Regex("[A-Z]")) }
             if (letter.matches(Regex("[A-Za-z]"))) {
-                o.copy(display = letter.uppercase(), data = letter.uppercase())
+                o.copy(
+                    display = letter.uppercase(),
+                    data = dataLetter ?: letter.uppercase(),
+                )
             } else {
-                val fallback = ('A' + i)
-                o.copy(display = fallback.toString(), data = fallback.toString())
+                val fallback = ('A' + i).toString()
+                o.copy(display = fallback, data = dataLetter ?: fallback)
             }
         }
     }

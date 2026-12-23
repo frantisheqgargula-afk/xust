@@ -43,13 +43,14 @@ class ChaoxingWorkParserTest {
     }
 
     @Test
-    fun `选项data等于display（真实页面无data属性）`() {
-        // 真实学习通页面的选项字母写在 .num_option 的文本里，没有 data 属性，
-        // 所以 data 恒等于 display。旧断言假设"data 乱序"是基于自造 fixture 的错误前提。
+    fun `randomOptions 乱序时 data 保留页面 data 属性`() {
+        // 页面：<span class="num_option fl" data="C">A</span> …
+        // display 是卷面显示的字母，data 才是提交用字母（乱序时两者不同）。
+        // 注意 normalizeLetters 不能把 data 覆盖回 display —— 否则补丁等于白打。
         val q1 = mixed.questions.first { it.qid == "2001" }
         assertEquals(4, q1.options.size)
         assertEquals(listOf("A", "B", "C", "D"), q1.options.map { it.display })
-        assertEquals(q1.options.map { it.display }, q1.options.map { it.data })
+        assertEquals(listOf("C", "A", "B", "D"), q1.options.map { it.data })
         assertEquals("0", q1.options[0].text)
     }
 
