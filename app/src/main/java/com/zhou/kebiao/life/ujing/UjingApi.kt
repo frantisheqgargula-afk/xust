@@ -38,18 +38,28 @@ class UjingApi {
 
     companion object {
         private const val HOST = "phoenix.ujing.online"
-        private const val APP_VERSION_CODE = "2.4.3"
-        private const val APP_VERSION_BIZ = "2.4.2"
-        private const val WEEX_VERSION = "1.1.30"
-        private const val UA = "U jing/$APP_VERSION_CODE (iPhone; iOS 17.3; Scale/3.00)"
+        /*
+         * 2026-12 起 U净服务端要求较新版本（旧版请求会被拒：提示「版本过低」）。
+         * 数值对齐官方 2.4.21（2026-11-23 更新）与 12 月可用的第三方客户端实现：
+         *   x-app-code = BA，x-app-version = 2.4.21，weex-version = 1.1.85
+         * 登录（ZI）与业务（BI）两组头都同步升级版本号。
+         */
+        private const val APP_VERSION_CODE = "2.4.21"
+        private const val APP_VERSION_BIZ = "2.4.21"
+        private const val WEEX_VERSION = "1.1.85"
+        private const val UA = "okhttp/4.3.1"
+        private const val BRAND = "Xiaomi"
+        private const val MODEL = "2211133C"
     }
 
     private fun ziHeaders(withJson: Boolean = false): Map<String, String> = buildMap {
-        put("x-app-code", "ZI")
+        put("x-app-code", "BA")
         put("x-app-version", APP_VERSION_CODE)
+        put("weex-version", WEEX_VERSION)
         put("User-Agent", UA)
-        put("x-mobile-brand", "apple")
-        put("x-mobile-model", "iPhone14,5")
+        put("Accept", "application/json")
+        put("x-mobile-brand", BRAND)
+        put("x-mobile-model", MODEL)
         put("x-user-geo", "-180.000000,-180.000000")
         if (withJson) put("Content-Type", "application/json")
     }
@@ -57,12 +67,13 @@ class UjingApi {
     private fun biHeaders(): Map<String, String> {
         val t = token ?: throw ApiException(401, "未登录 U净账号")
         return mapOf(
-            "x-app-code" to "BI",
+            "x-app-code" to "BA",
             "x-app-version" to APP_VERSION_BIZ,
             "weex-version" to WEEX_VERSION,
             "User-Agent" to UA,
-            "x-mobile-brand" to "apple",
-            "x-mobile-model" to "iPhone14,5",
+            "Accept" to "application/json",
+            "x-mobile-brand" to BRAND,
+            "x-mobile-model" to MODEL,
             "x-user-geo" to "-180.000000,-180.000000",
             "Content-Type" to "application/json",
             "Authorization" to "Bearer $t",
@@ -139,13 +150,8 @@ class UjingApi {
         method = "GET",
         path = "/api/v1/captcha",
         headers = ziHeaders(),
-        query = mapOf(
-            "mobile" to mobile,
-            "sessionId" to "AFS_SWITCH_OFF",
-            "sig" to "AFS_SWITCH_OFF",
-            "token" to "AFS_SWITCH_OFF",
-            "type" to "1",
-        ),
+        // 新版（BA/2.4.21）只要 mobile；旧的 AFS_SWITCH_OFF 占位参数已不需要
+        query = mapOf("mobile" to mobile),
         serializer = JsonElement.serializer(),
     )
 

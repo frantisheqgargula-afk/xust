@@ -1,12 +1,12 @@
 {
-  "versionCode": 46,
-  "versionName": "2.4.9",
-  "tagName": "v2.4.9",
-  "apkName": "xust-helper-v2.4.9-release.apk",
-  "apkUrl": "https://github.com/frantisheqgargula-afk/xust/releases/download/v2.4.9/xust-helper-v2.4.9-release.apk",
+  "versionCode": 47,
+  "versionName": "2.4.10",
+  "tagName": "v2.4.10",
+  "apkName": "xust-helper-v2.4.10-release.apk",
+  "apkUrl": "https://github.com/frantisheqgargula-afk/xust/releases/download/v2.4.10/xust-helper-v2.4.10-release.apk",
   "apkSizeBytes": 20639872,
-  "sha256": "5A5898D9A9D240D8FC709ED2ACAF32CE0E4309000200ACD1496E4D8E2FA9A831",
-  "htmlUrl": "https://github.com/frantisheqgargula-afk/xust/releases/tag/v2.4.9",
-  "publishedAt": "2026-12-23T15:20:00+08:00",
-  "changelog": "versionCode: 46\n\n本次为问题修复版本，集中在学习通作业答题与课表周次。\n\n### 修复\n\n- 修复清除后台再进入课表时，周次停在 16 周（第 16 周之后不再显示本周）的问题\n- 修复作业批改结果页把答对的题误标为错：改为优先比对「我的答案」与「正确答案」\n- 修复 randomOptions 乱序下提交字母与页面显示字母错位导致整卷判错的问题\n- 修复设置页底部缓存提示文字竖排到屏幕边缘的排版问题\n\n### 改进\n\n- 作业答题：显示题干文字与题干图片，不再只显示「（图片题干）」\n- 交卷失败时展示服务端返回的原因，便于排查\n- 学习通 AI 自动答题：提升输出解析的稳定性（格式纠正、截断重试等）\n\n### 提示\n\n- 未改动学习通账号登录方式与本地数据格式，覆盖安装不影响已有数据"
+  "sha256": "9A8B727B127F3EA37EFCDED183DE20DAA0D11E3836F531E1C0318ECC54FD7B01",
+  "htmlUrl": "https://github.com/frantisheqgargula-afk/xust/releases/tag/v2.4.10",
+  "publishedAt": "2026-12-25T14:50:00+08:00",
+  "changelog": "versionCode: 47\n\n本次修复 U净洗衣因版本号过低无法使用的问题。\n\n### 修复\n\n- 修复 U净洗衣提示版本过低导致无法使用：请求头版本升级到 2.4.21，与官方最新版本对齐\n- 验证码请求去掉旧版遗留的占位参数，适配新版接口\n\n### 提示\n\n- 未改动其他功能与本地数据格式，覆盖安装不影响已有数据"
 }
