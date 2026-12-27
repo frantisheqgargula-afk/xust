@@ -1,12 +1,12 @@
 {
-  "versionCode": 47,
-  "versionName": "2.4.10",
-  "tagName": "v2.4.10",
-  "apkName": "xust-helper-v2.4.10-release.apk",
-  "apkUrl": "https://github.com/frantisheqgargula-afk/xust/releases/download/v2.4.10/xust-helper-v2.4.10-release.apk",
-  "apkSizeBytes": 20639872,
-  "sha256": "9A8B727B127F3EA37EFCDED183DE20DAA0D11E3836F531E1C0318ECC54FD7B01",
-  "htmlUrl": "https://github.com/frantisheqgargula-afk/xust/releases/tag/v2.4.10",
-  "publishedAt": "2026-12-25T14:50:00+08:00",
-  "changelog": "versionCode: 47\n\n本次修复 U净洗衣因版本号过低无法使用的问题。\n\n### 修复\n\n- 修复 U净洗衣提示版本过低导致无法使用：请求头版本升级到 2.4.21，与官方最新版本对齐\n- 验证码请求去掉旧版遗留的占位参数，适配新版接口\n\n### 提示\n\n- 未改动其他功能与本地数据格式，覆盖安装不影响已有数据"
+  "versionCode": 48,
+  "versionName": "2.4.11",
+  "tagName": "v2.4.11",
+  "apkName": "xust-helper-v2.4.11-release.apk",
+  "apkUrl": "https://github.com/frantisheqgargula-afk/xust/releases/download/v2.4.11/xust-helper-v2.4.11-release.apk",
+  "apkSizeBytes": 20672640,
+  "sha256": "49ED53CACC79AD15B623442679FC24D2015FE8C6804B8A89FC3BD9086CC2C090",
+  "htmlUrl": "https://github.com/frantisheqgargula-afk/xust/releases/tag/v2.4.11",
+  "publishedAt": "2026-12-27T14:44:54+08:00",
+  "changelog": "versionCode: 48\n\n这次更新优化了 U净洗衣、生活页、设置搜索和首页提醒。\n\n### 修复\n\n- U净洗衣机状态查询失败时，保留上次的结果和时间，明确标记失败，不再将该设备计入空闲数。\n- U净付款确认后即停止轮询；暂未确认时提示核对订单与支付宝账单，避免重复付款。\n- 动态取色保留独立的警告色，不再随壁纸的强调色一起变化。\n\n### 优化\n\n- U净最多同时查询 4 台洗衣机。\n- 生活页固定标题和切换栏，分别记住喝水、洗衣和快递的滚动位置。\n- 设置搜索覆盖开关、滑块和主题选项，命中后可直接操作；无结果时可一键清除。\n- 首页新增「近期提醒」分组，有明确时间的考试、作业优先显示，并标注可用的数据时间。"
 }
