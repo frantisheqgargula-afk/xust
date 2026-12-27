@@ -1,28 +1,56 @@
 package com.zhou.kebiao.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.styropyr0.prismal.PrismalBackdrop
 import com.styropyr0.prismal.PrismalGlassSurface
+import com.zhou.kebiao.ui.theme.HairlineWidth
+import com.zhou.kebiao.ui.theme.IconSize
 import com.zhou.kebiao.ui.theme.InkPrimary
+import com.zhou.kebiao.ui.theme.InkSecondary
+import com.zhou.kebiao.ui.theme.RadiusCard
+import com.zhou.kebiao.ui.theme.SemanticBlue
+import com.zhou.kebiao.ui.theme.Space4
+import com.zhou.kebiao.ui.theme.Space8
+import com.zhou.kebiao.ui.theme.Space16
+import com.zhou.kebiao.ui.theme.TextBodySmall
+import com.zhou.kebiao.ui.theme.TouchTargetMin
 
 /**
  * 悬浮玻璃搜索栏（Prismal 真折射）。
@@ -45,43 +73,64 @@ fun GlassSearchBar(
     isDark: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val density = androidx.compose.ui.platform.LocalDensity.current
-    val shape = RoundedCornerShape(18.dp)
-    val textColor = if (isDark) Color(0xFFE8EDF5) else InkPrimary
-    val placeholderColor = if (isDark) Color(0xFF8A97A8) else Color(0xFF8A97A8)
+    val density = LocalDensity.current
+    val focusManager = LocalFocusManager.current
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(RadiusCard)
+    val searchLabel = "搜索设置项"
 
     val content: @Composable () -> Unit = {
         Row(
             Modifier
                 .fillMaxWidth()
-                .height(44.dp)
-                .padding(horizontal = 14.dp),
+                .heightIn(min = TouchTargetMin)
+                .then(if (focused) Modifier.border(HairlineWidth, SemanticBlue, shape) else Modifier)
+                .padding(start = Space16, end = if (query.isEmpty()) Space16 else Space4),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("⌕", color = placeholderColor, fontSize = 15.sp)
-            Spacer(Modifier.width(8.dp))
-            Box(Modifier.weight(1f)) {
-                if (query.isEmpty()) {
-                    Text("搜索设置项…", color = placeholderColor, fontSize = 13.sp)
-                }
-                BasicTextField(
-                    value = query,
-                    onValueChange = onQueryChange,
-                    singleLine = true,
-                    textStyle = TextStyle(color = textColor, fontSize = 13.sp),
-                    cursorBrush = SolidColor(textColor),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
+            Icon(
+                imageVector = Icons.Filled.Search,
+                contentDescription = null,
+                modifier = Modifier.size(IconSize),
+                tint = InkSecondary,
+            )
+            Spacer(Modifier.width(Space8))
+            BasicTextField(
+                value = query,
+                onValueChange = onQueryChange,
+                singleLine = true,
+                textStyle = TextBodySmall.copy(color = InkPrimary),
+                cursorBrush = SolidColor(SemanticBlue),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
+                modifier = Modifier
+                    .weight(1f)
+                    .onFocusChanged { focused = it.isFocused }
+                    .semantics { contentDescription = searchLabel },
+                decorationBox = { innerTextField ->
+                    Box(Modifier.heightIn(min = TouchTargetMin), contentAlignment = Alignment.CenterStart) {
+                        if (query.isEmpty()) {
+                            Text(
+                                text = "$searchLabel…",
+                                color = InkSecondary,
+                                style = TextBodySmall,
+                                maxLines = 1,
+                                modifier = Modifier.clearAndSetSemantics {},
+                            )
+                        }
+                        innerTextField()
+                    }
+                },
+            )
             if (query.isNotEmpty()) {
-                Text(
-                    "×",
-                    color = placeholderColor,
-                    fontSize = 15.sp,
-                    modifier = Modifier
-                        .bouncyClick(onClick = { onQueryChange("") })
-                        .padding(horizontal = 6.dp),
-                )
+                IconButton(onClick = { onQueryChange("") }, modifier = Modifier.size(TouchTargetMin)) {
+                    Icon(
+                        imageVector = Icons.Filled.Close,
+                        contentDescription = "清除搜索",
+                        modifier = Modifier.size(IconSize),
+                        tint = InkSecondary,
+                    )
+                }
             }
         }
     }

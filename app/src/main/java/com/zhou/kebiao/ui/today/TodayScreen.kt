@@ -1,4 +1,4 @@
-﻿package com.zhou.kebiao.ui.today
+package com.zhou.kebiao.ui.today
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.CircleShape
@@ -14,13 +14,17 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -36,6 +40,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -49,9 +56,11 @@ import com.zhou.kebiao.data.PeriodTime
 import com.zhou.kebiao.data.Timetable
 import com.zhou.kebiao.data.daysUntil
 import com.zhou.kebiao.data.endOf
+import com.zhou.kebiao.data.firstMondayDate
 import com.zhou.kebiao.data.isActiveIn
 import com.zhou.kebiao.data.partitionExams
 import com.zhou.kebiao.data.startOf
+import com.zhou.kebiao.data.weekOf
 import com.zhou.kebiao.notify.ClassLiveState
 import com.zhou.kebiao.notify.computeClassLiveState
 import com.zhou.kebiao.ui.AppState
@@ -59,24 +68,34 @@ import com.zhou.kebiao.ui.components.LocalBottomBarClearance
 import com.zhou.kebiao.ui.components.bouncyClick
 import com.zhou.kebiao.ui.components.riseIn
 import com.zhou.kebiao.ui.theme.Canvas
+import com.zhou.kebiao.ui.theme.CardPadding
 import com.zhou.kebiao.ui.theme.ElevationCard
 import com.zhou.kebiao.ui.theme.HeroEnd
 import com.zhou.kebiao.ui.theme.HeroOnBg
 import com.zhou.kebiao.ui.theme.HeroStart
+import com.zhou.kebiao.ui.theme.IconSizeSmall
 import com.zhou.kebiao.ui.theme.InkDisabled
 import com.zhou.kebiao.ui.theme.InkPrimary
 import com.zhou.kebiao.ui.theme.InkSecondary
 import com.zhou.kebiao.ui.theme.InkTertiary
 import com.zhou.kebiao.ui.theme.NextCourseFill
+import com.zhou.kebiao.ui.theme.PagePaddingH
 import com.zhou.kebiao.ui.theme.PastCourseFill
 import com.zhou.kebiao.ui.theme.RadiusCard
+import com.zhou.kebiao.ui.theme.RadiusPill
 import com.zhou.kebiao.ui.theme.SemanticBlue
 import com.zhou.kebiao.ui.theme.ShadowSoft
+import com.zhou.kebiao.ui.theme.Space2
+import com.zhou.kebiao.ui.theme.Space4
+import com.zhou.kebiao.ui.theme.Space6
+import com.zhou.kebiao.ui.theme.Space8
+import com.zhou.kebiao.ui.theme.Space12
 import com.zhou.kebiao.ui.theme.Surface
 import com.zhou.kebiao.ui.theme.TextBodySmall
 import com.zhou.kebiao.ui.theme.TextCaption
 import com.zhou.kebiao.ui.theme.TextItem
 import com.zhou.kebiao.ui.theme.TextTitle
+import com.zhou.kebiao.ui.theme.TouchTargetMin
 import com.zhou.kebiao.ui.theme.UrgentFill
 import com.zhou.kebiao.ui.theme.UrgentText
 import com.zhou.kebiao.ui.theme.courseTone
@@ -88,7 +107,6 @@ import com.zhou.kebiao.ui.week.weekdayFull
 import kotlinx.coroutines.delay
 import java.time.LocalDate
 import java.time.LocalDateTime
-import java.time.LocalTime
 import java.time.ZonedDateTime
 
 @Composable
@@ -100,17 +118,19 @@ fun TodayScreen(
     onOpenParcels: () -> Unit = {},
 ) {
     val timetable = state.timetable
-    val today = LocalDate.now()
-    val todayWeek = state.todayWeek
     var edit by remember { mutableStateOf<EditRequest?>(null) }
 
-    var now by remember { mutableStateOf(LocalTime.now()) }
+    var clock by remember { mutableStateOf(ZonedDateTime.now()) }
     LaunchedEffect(Unit) {
         while (true) {
             delay(60_000)
-            now = LocalTime.now()
+            clock = ZonedDateTime.now()
         }
     }
+    val today = clock.toLocalDate()
+    val now = clock.toLocalTime()
+    val nowDateTime = clock.toLocalDateTime()
+    val todayWeek = weekOf(timetable.firstMondayDate(), today)
 
     val slots = remember(timetable.courses, todayWeek) {
         buildSlots(timetable.courses, todayWeek)
@@ -130,17 +150,23 @@ fun TodayScreen(
     }
     val remainingCount = if (nextIndex == -1) 0 else todayCourses.size - nextIndex
 
-    val nearestExam = remember(state.examSchedule.items, today) {
-        partitionExams(state.examSchedule.items, LocalDateTime.now()).first.firstOrNull()
+    val exams = state.examSchedule
+    val homeworkState = state.chaoxingState
+    val parcels = state.parcelState
+    val nearestExam = remember(exams.items, nowDateTime) {
+        partitionExams(exams.items, nowDateTime).first.firstOrNull()
     }
-    val pendingHomeworks = remember(state.chaoxingState.homeworks, today) {
-        ChaoxingParser.sortHomeworksByUrgency(state.chaoxingState.pendingHomeworks, LocalDateTime.now())
+    val pendingHomeworks = remember(homeworkState.homeworks, nowDateTime) {
+        ChaoxingParser.sortHomeworksByUrgency(homeworkState.pendingHomeworks, nowDateTime)
     }
-    val pendingParcels = remember(state.parcelState.items) {
-        state.parcelState.pendingItems
+    val pendingParcels = remember(parcels.items) {
+        parcels.pendingItems
     }
-    val liveClassState = remember(timetable, now, today) {
-        computeClassLiveState(timetable, ZonedDateTime.now())
+    val liveClassState = remember(timetable, clock) {
+        computeClassLiveState(timetable, clock)
+    }
+    val reminderOrder = remember(nearestExam, pendingHomeworks, pendingParcels, nowDateTime) {
+        orderTodayReminders(nearestExam, pendingHomeworks.firstOrNull(), pendingParcels.isNotEmpty(), nowDateTime)
     }
 
     Column(
@@ -155,35 +181,43 @@ fun TodayScreen(
             today = today,
             totalToday = todayCourses.size,
             remainingCount = remainingCount,
+            loading = !state.hydrated,
         )
 
-        if (liveClassState !is ClassLiveState.Idle) {
+        if (state.hydrated && liveClassState !is ClassLiveState.Idle) {
             TodayLiveCapsuleCard(liveClassState)
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(Space6))
         }
 
-        if (pendingParcels.isNotEmpty()) {
-            UpcomingParcelStrip(
-                pending = pendingParcels,
-                onClick = onOpenParcels,
+        if (reminderOrder.isNotEmpty()) {
+            Text(
+                "近期提醒",
+                modifier = Modifier.padding(horizontal = PagePaddingH, vertical = Space8),
+                style = TextTitle,
+                color = InkPrimary,
             )
-            Spacer(Modifier.height(6.dp))
-        }
-
-        if (pendingHomeworks.isNotEmpty()) {
-            UpcomingHomeworkStrip(
-                pending = pendingHomeworks,
-                now = LocalDateTime.now(),
-                onClick = onOpenHomework,
-            )
-            Spacer(Modifier.height(6.dp))
-        }
-
-        nearestExam?.let { exam ->
-            UpcomingExamStrip(exam = exam, today = today, onClick = onOpenExams)
+            Column(verticalArrangement = Arrangement.spacedBy(Space8)) {
+                reminderOrder.forEach { reminder ->
+                    when (reminder) {
+                        TodayReminder.PARCEL -> UpcomingParcelStrip(pendingParcels, onOpenParcels)
+                        TodayReminder.HOMEWORK -> UpcomingHomeworkStrip(
+                            pending = pendingHomeworks,
+                            now = nowDateTime,
+                            updatedAt = homeworkState.updatedAt,
+                            onClick = onOpenHomework,
+                        )
+                        TodayReminder.EXAM -> nearestExam?.let { exam ->
+                            UpcomingExamStrip(exam, today, exams.updatedAt, onOpenExams)
+                        }
+                    }
+                }
+            }
         }
 
         when {
+            !state.hydrated ->
+                StatusCard("正在载入课表", "稍等片刻，马上显示已保存的课程。")
+
             timetable.courses.isEmpty() ->
                 EmptyTodayCard(onSync = onRequestSync)
 
@@ -197,7 +231,7 @@ fun TodayScreen(
                 StatusCard("今天没有课", "自由安排学习与休息时间。")
 
             else -> {
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(Space6))
                 todayCourses.forEachIndexed { index, (_, course) ->
                     val start = timetable.periods.startOf(course.startPeriod)
                     val end = timetable.periods.endOf(course.endPeriod)
@@ -219,6 +253,14 @@ fun TodayScreen(
                 }
             }
         }
+        if (state.hydrated && reminderOrder.isEmpty() && timetable.courses.isNotEmpty()) {
+            Text(
+                "暂无考试、作业或取件提醒",
+                modifier = Modifier.padding(horizontal = PagePaddingH, vertical = Space8),
+                style = TextCaption,
+                color = InkSecondary,
+            )
+        }
         Spacer(Modifier.height(LocalBottomBarClearance.current + 12.dp))
     }
 
@@ -237,13 +279,16 @@ private fun TodayHeroCard(
     today: LocalDate,
     totalToday: Int,
     remainingCount: Int,
+    loading: Boolean,
 ) {
     val weekLabel = when {
+        loading -> "今日课表"
         todayWeek <= 0 -> "学期未开始"
         todayWeek > timetable.totalWeeks -> "学期已结束"
         else -> "第 $todayWeek 周 · ${weekdayFull(today.dayOfWeek.value)}"
     }
     val statusLine = when {
+        loading -> "正在载入"
         timetable.courses.isEmpty() -> "尚未同步课表"
         totalToday == 0 -> "今日无课"
         remainingCount == 0 -> "今日 $totalToday 节课已全部上完"
@@ -323,105 +368,42 @@ private fun UpcomingParcelStrip(
     val codePreview = pending.take(2).joinToString(" · ") { it.code } +
         if (pending.size > 2) " 等" else ""
 
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 2.dp)
-            .bouncyClick(pressedScale = 0.975f, onClick = onClick)
-            .shadow(ElevationCard, RoundedCornerShape(16.dp), ambientColor = ShadowSoft, spotColor = ShadowSoft)
-            .clip(RoundedCornerShape(16.dp))
-            .background(Surface)
-            .padding(horizontal = 14.dp, vertical = 11.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = "待取 ${pending.size} 件",
-            style = TextCaption.copy(fontWeight = FontWeight.Bold),
-            color = SemanticBlue,
-            modifier = Modifier
-                .clip(RoundedCornerShape(8.dp))
-                .background(NextCourseFill)
-                .padding(horizontal = 8.dp, vertical = 3.dp),
-        )
-        Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                text = "取件码 · $codePreview",
-                style = TextItem,
-                color = InkPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = "${first.station} · 点此查看并一键亮身份码",
-                style = TextCaption,
-                color = InkTertiary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        Text("›", style = TextTitle, color = InkTertiary)
-    }
+    TodayReminderCard(
+        title = "取件码 · $codePreview",
+        badge = "待取 ${pending.size} 件",
+        detail = first.station,
+        timestamp = first.formattedTime().takeIf { it.isNotBlank() }?.let { "最近到件：$it" },
+        onClick = onClick,
+    )
 }
 
 @Composable
 private fun UpcomingHomeworkStrip(
     pending: List<ChaoxingHomework>,
     now: LocalDateTime,
+    updatedAt: String,
     onClick: () -> Unit,
 ) {
     val first = pending.first()
-    val urgent = first.isOverdue(now) || first.isUrgent(now)
-    val badge = first.countdownBadge(now)
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 2.dp)
-            .bouncyClick(pressedScale = 0.975f, onClick = onClick)
-            .shadow(ElevationCard, RoundedCornerShape(16.dp), ambientColor = ShadowSoft, spotColor = ShadowSoft)
-            .clip(RoundedCornerShape(16.dp))
-            .background(Surface)
-            .padding(horizontal = 14.dp, vertical = 11.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = badge,
-            style = TextCaption.copy(fontWeight = FontWeight.Bold),
-            color = if (urgent) UrgentText else SemanticBlue,
-            modifier = Modifier
-                .clip(RoundedCornerShape(8.dp))
-                .background(if (urgent) UrgentFill else NextCourseFill)
-                .padding(horizontal = 8.dp, vertical = 3.dp),
-        )
-        Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                text = "待交作业 (${pending.size}) · ${first.title}",
-                style = TextItem,
-                color = InkPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = buildString {
-                    append(first.courseName)
-                    if (first.deadlineText.isNotBlank()) append(" · 截止 ").append(first.deadlineText)
-                },
-                style = TextCaption,
-                color = InkTertiary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        Text("›", style = TextTitle, color = InkTertiary)
-    }
+    val detail = listOfNotNull(
+        first.courseName.takeIf { it.isNotBlank() },
+        first.deadlineText.takeIf { it.isNotBlank() }?.let { "截止 $it" },
+    ).joinToString(" · ")
+    TodayReminderCard(
+        title = "待交作业（${pending.size}） · ${first.title}",
+        badge = if (first.deadlineDateTime() == null) "待交" else first.countdownBadge(now),
+        detail = detail,
+        timestamp = reminderUpdatedLabel(updatedAt),
+        urgent = first.isOverdue(now) || first.isUrgent(now),
+        onClick = onClick,
+    )
 }
 
 @Composable
 private fun UpcomingExamStrip(
     exam: ExamItem,
     today: LocalDate,
+    updatedAt: String,
     onClick: () -> Unit,
 ) {
     val days = exam.daysUntil(today)
@@ -431,55 +413,63 @@ private fun UpcomingExamStrip(
         days == 1L -> "明天考试"
         else -> "剩 $days 天"
     }
-    val urgent = days != null && days <= 3L
+    val time = listOf(exam.dateIso, exam.startTime).filter { it.isNotBlank() }.joinToString(" ")
+    TodayReminderCard(
+        title = "最近考试 · ${exam.courseName}",
+        badge = badge,
+        detail = listOf(time, exam.location).filter { it.isNotBlank() }.joinToString(" · "),
+        timestamp = reminderUpdatedLabel(updatedAt),
+        urgent = days != null && days <= 3L,
+        onClick = onClick,
+    )
+}
 
-    Row(
+@Composable
+private fun TodayReminderCard(
+    title: String,
+    badge: String,
+    detail: String,
+    timestamp: String?,
+    urgent: Boolean = false,
+    onClick: () -> Unit,
+) {
+    val shape = RoundedCornerShape(RadiusCard)
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 2.dp)
-            .bouncyClick(pressedScale = 0.975f, onClick = onClick)
-            .shadow(ElevationCard, RoundedCornerShape(16.dp), ambientColor = ShadowSoft, spotColor = ShadowSoft)
-            .clip(RoundedCornerShape(16.dp))
+            .padding(horizontal = PagePaddingH)
+            .shadow(ElevationCard, shape, ambientColor = ShadowSoft, spotColor = ShadowSoft)
+            .clip(shape)
             .background(Surface)
-            .padding(horizontal = 14.dp, vertical = 11.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .heightIn(min = TouchTargetMin)
+            .semantics { role = Role.Button }
+            .bouncyClick(pressedScale = 0.975f, onClick = onClick)
+            .padding(horizontal = CardPadding, vertical = Space12),
+        verticalArrangement = Arrangement.spacedBy(Space4),
     ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(title, modifier = Modifier.weight(1f), style = TextItem, color = InkPrimary)
+            Spacer(Modifier.width(Space8))
+            Icon(
+                Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = null,
+                modifier = Modifier.size(IconSizeSmall),
+                tint = InkSecondary,
+            )
+        }
         Text(
             text = badge,
             style = TextCaption.copy(fontWeight = FontWeight.Bold),
             color = if (urgent) UrgentText else SemanticBlue,
             modifier = Modifier
-                .clip(RoundedCornerShape(8.dp))
+                .clip(RoundedCornerShape(RadiusPill))
                 .background(if (urgent) UrgentFill else NextCourseFill)
-                .padding(horizontal = 8.dp, vertical = 3.dp),
+                .padding(horizontal = Space8, vertical = Space2),
         )
-        Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                text = "最近考试 · ${exam.courseName}",
-                style = TextItem,
-                color = InkPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (exam.location.isNotBlank() || exam.dateIso.isNotBlank()) {
-                Text(
-                    text = buildString {
-                        if (exam.dateIso.isNotBlank()) append(exam.dateIso)
-                        if (exam.startTime.isNotBlank()) append(" ").append(exam.startTime)
-                        if (exam.location.isNotBlank()) {
-                            if (isNotEmpty()) append(" · ")
-                            append(exam.location)
-                        }
-                    },
-                    style = TextCaption,
-                    color = InkTertiary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+        if (detail.isNotBlank()) Text(detail, style = TextCaption, color = InkSecondary)
+        timestamp?.let {
+            Text(it, style = TextCaption, color = InkSecondary)
         }
-        Text("›", style = TextTitle, color = InkTertiary)
     }
 }
 
@@ -560,7 +550,7 @@ private fun TodayLiveCapsuleCard(state: ClassLiveState) {
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        text = "${state.minutesUntil} 分钟后开始（锁屏实况窗已同步）",
+                        text = "${state.minutesUntil} 分钟后开始",
                         style = TextCaption,
                         color = InkSecondary,
                     )

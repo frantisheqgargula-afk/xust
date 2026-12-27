@@ -13,20 +13,24 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -40,11 +44,13 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,7 +58,19 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationManagerCompat
@@ -64,29 +82,39 @@ import com.zhou.kebiao.data.SyncStamp
 import com.zhou.kebiao.notify.AutoMuteManager
 import com.zhou.kebiao.ui.AppState
 import com.zhou.kebiao.ui.UiPrefs
+import com.zhou.kebiao.ui.components.GlassDemoCard
+import com.zhou.kebiao.ui.components.GlassSearchBar
 import com.zhou.kebiao.ui.components.LiquidSegmentedBar
-import com.zhou.kebiao.ui.components.describeError
-import com.zhou.kebiao.ui.components.rememberGlassBackdrop
-import com.zhou.kebiao.ui.components.prismalBackdrop
 import com.zhou.kebiao.ui.components.LocalBottomBarClearance
 import com.zhou.kebiao.ui.components.bouncyClick
+import com.zhou.kebiao.ui.components.describeError
+import com.zhou.kebiao.ui.components.prismalBackdrop
+import com.zhou.kebiao.ui.components.rememberGlassBackdrop
+import com.zhou.kebiao.ui.theme.ActivePalette
 import com.zhou.kebiao.ui.theme.AppThemeStyle
 import com.zhou.kebiao.ui.theme.Canvas
+import com.zhou.kebiao.ui.theme.CardPadding
 import com.zhou.kebiao.ui.theme.Coral
 import com.zhou.kebiao.ui.theme.DarkModeOption
 import com.zhou.kebiao.ui.theme.DividerLine
 import com.zhou.kebiao.ui.theme.ElevationCard
 import com.zhou.kebiao.ui.theme.ErrorRed
 import com.zhou.kebiao.ui.theme.InkPrimary
-import com.zhou.kebiao.ui.theme.ActivePalette
 import com.zhou.kebiao.ui.theme.InkSecondary
 import com.zhou.kebiao.ui.theme.InkTertiary
 import com.zhou.kebiao.ui.theme.NextCourseFill
+import com.zhou.kebiao.ui.theme.PagePaddingH
 import com.zhou.kebiao.ui.theme.RadiusCard
 import com.zhou.kebiao.ui.theme.RadiusPanel
 import com.zhou.kebiao.ui.theme.RowLine
 import com.zhou.kebiao.ui.theme.SemanticBlue
 import com.zhou.kebiao.ui.theme.ShadowSoft
+import com.zhou.kebiao.ui.theme.Space2
+import com.zhou.kebiao.ui.theme.Space4
+import com.zhou.kebiao.ui.theme.Space8
+import com.zhou.kebiao.ui.theme.Space12
+import com.zhou.kebiao.ui.theme.Space16
+import com.zhou.kebiao.ui.theme.Space32
 import com.zhou.kebiao.ui.theme.Surface
 import com.zhou.kebiao.ui.theme.SurfaceMuted
 import com.zhou.kebiao.ui.theme.TextBodySmall
@@ -94,6 +122,7 @@ import com.zhou.kebiao.ui.theme.TextCaption
 import com.zhou.kebiao.ui.theme.TextItem
 import com.zhou.kebiao.ui.theme.TextPageTitle
 import com.zhou.kebiao.ui.theme.TextTitle
+import com.zhou.kebiao.ui.theme.TouchTargetMin
 import com.zhou.kebiao.update.AppReleaseInfo
 import com.zhou.kebiao.update.AppUpdater
 import com.zhou.kebiao.update.UpdateCheckResult
@@ -114,7 +143,6 @@ fun SettingsScreen(
     val timetable = state.timetable
     var editing by remember { mutableStateOf<SettingField?>(null) }
     var checkingUpdate by remember { mutableStateOf(false) }
-    // G：设置搜索查询词
     var settingQuery by rememberSaveable { mutableStateOf("") }
     val scope = rememberCoroutineScope()
 
@@ -180,415 +208,228 @@ fun SettingsScreen(
     }
 
     val hasDndPermission = AutoMuteManager.hasDndPermission(context)
+    val kbText = remember(context) { SyncStamp.label(context, SyncStamp.KEY_TIMETABLE).ifBlank { "课表：尚未同步" } }
+    val gradeText = remember(context) { SyncStamp.label(context, SyncStamp.KEY_GRADES).ifBlank { "成绩：尚未同步" } }
+    val kbStale = remember(context) { SyncStamp.isStale(context, SyncStamp.KEY_TIMETABLE, 7) }
+    val gradeStale = remember(context) { SyncStamp.isStale(context, SyncStamp.KEY_GRADES, 1) }
+    val autoSnaps = remember(context) { AutoBackup(context).list() }
+    val crashLogs = remember(context) { CrashGuard.listAll(context) }
 
-    /*
-     * 液态玻璃搜索栏的采样层。
-     *
-     * 结构：
-     *   Box
-     *    ├── 滚动内容（登记为 backdrop）—— 不含搜索栏自身，避免递归采样
-     *    └── 悬浮玻璃搜索栏（从上面那层采样）
-     *
-     * 这样搜索栏是**真悬浮层**：滚动设置列表时，
-     * 内容会从玻璃下方流过并被折射 —— 这才是玻璃该用的地方。
-     */
-    val searchBackdrop = com.zhou.kebiao.ui.components.rememberGlassBackdrop()
-
-    androidx.compose.foundation.layout.Box(
-        Modifier.fillMaxSize(),
-        contentAlignment = androidx.compose.ui.Alignment.TopCenter,
-    ) {
-    Column(
-        Modifier
-            .fillMaxSize()
-            .background(Canvas)
-            .prismalBackdrop(searchBackdrop)
-            .verticalScroll(rememberScrollState())
-    ) {
-        // 顶部留白，给悬浮搜索栏让位
-        Spacer(Modifier.height(56.dp))
-        Text(
-            text = "设置",
-            style = TextPageTitle,
-            color = InkPrimary,
-            modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 2.dp),
-        )
-
-        // G：搜索框已移到顶部悬浮玻璃层（见下方 FloatingSearchBar），
-        // 滚动流里不再重复渲染。
-
-        androidx.compose.runtime.CompositionLocalProvider(LocalSettingQuery provides settingQuery) {
-        SettingGroup("外观与主题") {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp)) {
-                Text("配色主题", style = TextItem, color = InkPrimary)
-                Spacer(Modifier.height(8.dp))
+    val groups = buildList<SettingSearchGroup<SettingContent>> {
+        add(settingsGroup("外观与主题") {
+            val themes = AppThemeStyle.entries
+            control("配色主题", *themes.map { it.label }.toTypedArray()) { title ->
+                Text(title, style = TextItem, color = InkPrimary)
+                Spacer(Modifier.height(Space8))
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth().selectableGroup(),
+                    horizontalArrangement = Arrangement.spacedBy(Space8),
                 ) {
-                    ThemeSwatchCard(
-                        style = AppThemeStyle.ICE_BLUE,
-                        dotA = Color(0xFF2563EB),
-                        dotB = Color(0xFFE0F2FE),
-                        selected = state.themeStyle == AppThemeStyle.ICE_BLUE,
-                        onClick = { state.updateThemeStyle(AppThemeStyle.ICE_BLUE) },
-                        modifier = Modifier.weight(1f),
-                    )
-                    ThemeSwatchCard(
-                        style = AppThemeStyle.DYNAMIC,
-                        dotA = Color(0xFF7C3AED),
-                        dotB = Color(0xFF0D9488),
-                        selected = state.themeStyle == AppThemeStyle.DYNAMIC,
-                        onClick = { state.updateThemeStyle(AppThemeStyle.DYNAMIC) },
-                        modifier = Modifier.weight(1f),
-                    )
-                    ThemeSwatchCard(
-                        style = AppThemeStyle.WARM_CREAM,
-                        dotA = Color(0xFFB85A45),
-                        dotB = Color(0xFFFBF4E7),
-                        selected = state.themeStyle == AppThemeStyle.WARM_CREAM,
-                        onClick = { state.updateThemeStyle(AppThemeStyle.WARM_CREAM) },
-                        modifier = Modifier.weight(1f),
-                    )
+                    themes.forEach { style ->
+                        val (dotA, dotB) = when (style) {
+                            AppThemeStyle.ICE_BLUE -> Color(0xFF2563EB) to Color(0xFFE0F2FE)
+                            AppThemeStyle.DYNAMIC -> Color(0xFF7C3AED) to Color(0xFF0D9488)
+                            AppThemeStyle.WARM_CREAM -> Color(0xFFB85A45) to Color(0xFFFBF4E7)
+                        }
+                        ThemeSwatchCard(
+                            style = style,
+                            dotA = dotA,
+                            dotB = dotB,
+                            selected = state.themeStyle == style,
+                            onClick = { state.updateThemeStyle(style) },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
                 }
+            }
 
-                Spacer(Modifier.height(14.dp))
-                Text("深浅模式", style = TextItem, color = InkPrimary)
-                Spacer(Modifier.height(8.dp))
-                val darkOptions = DarkModeOption.entries
+            val darkOptions = DarkModeOption.entries
+            val darkLabels = darkOptions.map { it.label }
+            control("深浅模式", *darkLabels.toTypedArray()) { title ->
+                Text(title, style = TextItem, color = InkPrimary)
+                Spacer(Modifier.height(Space8))
                 LiquidSegmentedBar(
-                    items = darkOptions.map { it.label },
+                    items = darkLabels,
                     selectedIndex = darkOptions.indexOf(state.darkModeOption).coerceAtLeast(0),
                     onSelect = { idx -> state.updateDarkMode(darkOptions[idx]) },
                     compact = true,
                 )
-
-                Spacer(Modifier.height(14.dp))
-                // ---- 液态玻璃（实验 · Prismal AGSL）----
-                /*
-                 * 自包含演示块：一个 Box 内有「渐变背景（采样源）」+「玻璃面板（采样方）」。
-                 *
-                 * 为什么不直接采样整个设置页：
-                 *   若把 prismalBackdrop 挂在包含玻璃自身的容器上，会形成自我采样，
-                 *   玻璃会尝试渲染包含自己的图层 —— 这是递归。
-                 * 这里用一个独立的小场景，玻璃采样它下方的渐变，安全且效果直观。
-                 *
-                 * 与之前 GLES 方案的差别：纯 Compose，不盖弹窗，不需要真实 View。
-                 */
-                Text("液态玻璃", style = TextItem, color = InkPrimary)
-                Spacer(Modifier.height(6.dp))
-                com.zhou.kebiao.ui.components.GlassDemoCard(
-                    isDark = ActivePalette.isDark,
-                )
             }
 
-            HorizontalDivider(
-                color = RowLine,
-                thickness = 1.dp,
-                modifier = Modifier.padding(start = 14.dp),
-            )
+            control("液态玻璃", "Prismal", "折射") { title ->
+                Text(title, style = TextItem, color = InkPrimary)
+                Spacer(Modifier.height(Space8))
+                // 演示有独立采样源，避免玻璃面板采样自身。
+                GlassDemoCard(isDark = ActivePalette.isDark)
+            }
 
-            SettingRow(
-                label = "课表自定义背景图",
+            row(
+                title = "课表自定义背景图",
                 value = if (state.hasWallpaper) "已设置（点击更换）" else "点击从相册选择",
-                editable = true,
-                last = !state.hasWallpaper,
             ) {
                 wallpaperPicker.launch(arrayOf("image/*"))
             }
 
             if (state.hasWallpaper) {
-                Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("课程卡片不透明度", style = TextItem, color = InkPrimary)
-                        Spacer(Modifier.weight(1f))
-                        Text(
-                            text = "${state.cardOpacityPercent}%",
-                            style = TextBodySmall,
-                            color = SemanticBlue,
-                        )
-                    }
-                    Slider(
-                        value = state.cardOpacityPercent.toFloat(),
-                        onValueChange = { state.updateCardOpacityPercent(it.roundToInt()) },
-                        valueRange = UiPrefs.MIN_CARD_OPACITY_PERCENT.toFloat()..
-                            UiPrefs.MAX_CARD_OPACITY_PERCENT.toFloat(),
-                        colors = SliderDefaults.colors(
-                            thumbColor = SemanticBlue,
-                            activeTrackColor = SemanticBlue,
-                            inactiveTrackColor = DividerLine,
-                        ),
-                    )
-                    Text(
-                        text = "清除课表背景图",
-                        style = TextCaption.copy(fontWeight = FontWeight.SemiBold),
-                        color = ErrorRed,
-                        modifier = Modifier
-                            .clickable {
-                                state.clearWallpaper()
-                                Toast.makeText(context, "已清除课表背景图", Toast.LENGTH_SHORT).show()
-                            }
-                            .padding(vertical = 4.dp),
-                    )
+                slider(
+                    title = "课程卡片不透明度",
+                    value = state.cardOpacityPercent,
+                    unit = "%",
+                    range = UiPrefs.MIN_CARD_OPACITY_PERCENT..UiPrefs.MAX_CARD_OPACITY_PERCENT,
+                    aliases = listOf("背景图", "透明度"),
+                    onValueChange = { state.updateCardOpacityPercent(it) },
+                )
+                action("清除课表背景图", color = ErrorRed) {
+                    state.clearWallpaper()
+                    Toast.makeText(context, "已清除课表背景图", Toast.LENGTH_SHORT).show()
                 }
             }
-        }
+        })
 
-        SettingGroup("教务同步与校外网络") {
-            SettingRow("一键同步西科大教务", "课表 / 成绩 / 考试", editable = true) {
-                onRequestSyncAll()
-            }
-            /*
-             * E：上次同步时间。
-             *
-             * 各页面原本都没有这个信息，用户无法判断屏幕上的成绩/考试是刚拉的
-             * 还是几天前的。这里按数据类型分别显示，过期（课表 7 天 / 成绩考试 1 天）
-             * 时标黄提醒。
-             */
-            val kbStamp = remember { SyncStamp.label(context, SyncStamp.KEY_TIMETABLE) }
-            val gradeStamp = remember { SyncStamp.label(context, SyncStamp.KEY_GRADES) }
-            val kbStale = remember { SyncStamp.isStale(context, SyncStamp.KEY_TIMETABLE, 7) }
-            val gradeStale = remember { SyncStamp.isStale(context, SyncStamp.KEY_GRADES, 1) }
-            Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp)) {
-                val kbText = kbStamp.ifBlank { "课表：尚未同步" }
-                Text(
-                    text = kbText,
-                    style = TextCaption,
-                    color = if (kbStale) Coral else InkTertiary,
-                )
-                Spacer(Modifier.height(3.dp))
-                val gradeText = gradeStamp.ifBlank { "成绩：尚未同步" }
-                Text(
-                    text = gradeText,
-                    style = TextCaption,
-                    color = if (gradeStale) Coral else InkTertiary,
-                )
-                if (kbStale || gradeStale) {
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        "数据已有一段时间未更新，建议重新同步",
-                        style = TextCaption,
-                        color = Coral,
-                    )
-                }
-            }
-            Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("校外 WebVPN 模式", style = TextItem, color = InkPrimary)
-                        Text(
-                            "校外无法直连教务系统时开启，经学校 WebVPN 登录",
-                            style = TextCaption,
-                            color = InkTertiary,
-                        )
+        add(settingsGroup("教务同步与校外网络") {
+            val syncTitle = "一键同步西科大教务"
+            val syncValue = "课表 / 成绩 / 考试"
+            val syncWarning = "数据已有一段时间未更新，建议重新同步".takeIf { kbStale || gradeStale }
+            add(SettingSearchItem<SettingContent>(syncTitle, listOfNotNull(syncValue, kbText, gradeText, syncWarning)) {
+                SettingRow(syncTitle, syncValue, onClick = onRequestSyncAll)
+                Column(Modifier.fillMaxWidth().padding(start = CardPadding, end = CardPadding, bottom = Space12)) {
+                    Text(kbText, style = TextCaption, color = if (kbStale) Coral else InkSecondary)
+                    Spacer(Modifier.height(Space2))
+                    Text(gradeText, style = TextCaption, color = if (gradeStale) Coral else InkSecondary)
+                    if (syncWarning != null) {
+                        Spacer(Modifier.height(Space4))
+                        Text(syncWarning, style = TextCaption, color = Coral)
                     }
-                    Switch(
-                        checked = state.webVpnEnabled,
-                        onCheckedChange = { state.updateWebVpnEnabled(it) },
-                    )
                 }
-            }
-            HorizontalDivider(
-                color = RowLine,
-                thickness = 1.dp,
-                modifier = Modifier.padding(start = 14.dp),
+            })
+            toggle(
+                title = "校外 WebVPN 模式",
+                description = "校外无法直连教务系统时开启，经学校 WebVPN 登录",
+                checked = state.webVpnEnabled,
+                onCheckedChange = { state.updateWebVpnEnabled(it) },
             )
-            SettingRow(
-                label = "WebVPN 入口地址",
+            row(
+                title = "WebVPN 入口地址",
                 value = state.webVpnUrl.removePrefix("https://").removePrefix("http://").trimEnd('/'),
-                editable = true,
-                last = true,
+                aliases = listOf(state.webVpnUrl),
             ) {
                 editing = SettingField.WEBVPN_URL
             }
-        }
+        })
 
-        SettingGroup("课表显示") {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("隐藏非本周课程", style = TextItem, color = InkPrimary)
-                        Text(
-                            "课表只显示当前周要上的课，隐藏灰色非本周格子",
-                            style = TextCaption,
-                            color = InkTertiary,
-                        )
-                    }
-                    Switch(
-                        checked = state.hideInactiveCourses,
-                        onCheckedChange = { state.updateHideInactiveCourses(it) },
-                    )
-                }
-            }
-            HorizontalDivider(
-                color = RowLine,
-                thickness = 1.dp,
-                modifier = Modifier.padding(start = 14.dp),
+        add(settingsGroup("课表显示") {
+            toggle(
+                title = "隐藏非本周课程",
+                description = "课表只显示当前周要上的课，隐藏灰色非本周格子",
+                checked = state.hideInactiveCourses,
+                onCheckedChange = { state.updateHideInactiveCourses(it) },
             )
-            Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("课表行高", style = TextItem, color = InkPrimary)
-                    Spacer(Modifier.weight(1f))
-                    Text(
-                        text = "${state.gridRowHeightDp} dp",
-                        style = TextBodySmall,
-                        color = SemanticBlue,
-                    )
-                }
-                Slider(
-                    value = state.gridRowHeightDp.toFloat(),
-                    onValueChange = { state.setGridRowHeight(it.roundToInt()) },
-                    valueRange = UiPrefs.MIN_GRID_ROW_HEIGHT_DP.toFloat()..
-                        UiPrefs.MAX_GRID_ROW_HEIGHT_DP.toFloat(),
-                    steps = (UiPrefs.MAX_GRID_ROW_HEIGHT_DP - UiPrefs.MIN_GRID_ROW_HEIGHT_DP) /
-                        UiPrefs.GRID_ROW_HEIGHT_STEP_DP - 1,
-                    colors = SliderDefaults.colors(
-                        thumbColor = SemanticBlue,
-                        activeTrackColor = SemanticBlue,
-                        inactiveTrackColor = DividerLine,
-                    ),
-                )
-                Text(
-                    text = "调小后一屏能多看几节；调大卡片更宽松",
-                    style = TextCaption,
-                    color = InkTertiary,
-                )
-            }
-        }
+            slider(
+                title = "课表行高",
+                value = state.gridRowHeightDp,
+                unit = " dp",
+                range = UiPrefs.MIN_GRID_ROW_HEIGHT_DP..UiPrefs.MAX_GRID_ROW_HEIGHT_DP,
+                steps = (UiPrefs.MAX_GRID_ROW_HEIGHT_DP - UiPrefs.MIN_GRID_ROW_HEIGHT_DP) /
+                    UiPrefs.GRID_ROW_HEIGHT_STEP_DP - 1,
+                description = "调小后一屏能多看几节；调大卡片更宽松",
+                aliases = listOf("课程卡片高度"),
+                onValueChange = { state.setGridRowHeight(it) },
+            )
+        })
 
-        SettingGroup("学期") {
-            SettingRow("学期名称", timetable.semesterName, editable = true) {
+        add(settingsGroup("学期") {
+            row("学期名称", timetable.semesterName) {
                 editing = SettingField.SEMESTER_NAME
             }
-            SettingRow("开学第一周周一", timetable.firstMonday, editable = true) {
+            row("开学第一周周一", timetable.firstMonday) {
                 editing = SettingField.FIRST_MONDAY
             }
-            SettingRow("学期总周数", "${timetable.totalWeeks} 周", editable = true, last = true) {
+            row("学期总周数", "${timetable.totalWeeks} 周") {
                 editing = SettingField.TOTAL_WEEKS
             }
-        }
+        })
 
-        SettingGroup("桌面小组件") {
-            SettingRow("立即刷新小组件", "课表 / 倒计时 / 学习通 / 取件码", editable = true) {
-                WidgetRefresher.refreshAll(context.applicationContext)
-                Toast.makeText(context, "已刷新全部桌面小组件", Toast.LENGTH_SHORT).show()
-            }
-            Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp)) {
+        add(settingsGroup("桌面小组件") {
+            val title = "立即刷新小组件"
+            val value = "课表 / 倒计时 / 学习通 / 取件码"
+            val hint = "长按桌面空白处 → 添加小组件 → 找到「西科助手」，支持「西科今日课表」「下节课与考试倒计时」「西科学习通作业」「西科取件码」（自动适配系统深浅色）。"
+            add(SettingSearchItem<SettingContent>(title, listOf(value, hint)) {
+                SettingRow(title, value) {
+                    WidgetRefresher.refreshAll(context.applicationContext)
+                    Toast.makeText(context, "已刷新全部桌面小组件", Toast.LENGTH_SHORT).show()
+                }
                 Text(
-                    text = "长按桌面空白处 → 添加小组件 → 找到「西科助手」，支持「西科今日课表」「下节课与考试倒计时」「西科学习通作业」「西科取件码」（自动适配系统深浅色）。",
+                    hint,
                     style = TextCaption,
-                    color = InkTertiary,
+                    color = InkSecondary,
+                    modifier = Modifier.padding(start = CardPadding, end = CardPadding, bottom = Space12),
                 )
-            }
-        }
+            })
+        })
 
-        SettingGroup("提醒与实况") {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("上课前 12 分钟提醒", style = TextItem, color = InkPrimary)
-                        Text(
-                            "用系统通知提醒课程、时间与地点",
-                            style = TextCaption,
-                            color = InkTertiary,
-                        )
+        add(settingsGroup("提醒与实况") {
+            toggle(
+                title = "上课前 12 分钟提醒",
+                description = "用系统通知提醒课程、时间与地点",
+                checked = state.classReminderEnabled,
+                onCheckedChange = { next ->
+                    when {
+                        !next -> state.setClassReminder(false)
+
+                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                            ContextCompat.checkSelfPermission(
+                                context, Manifest.permission.POST_NOTIFICATIONS,
+                            ) != PackageManager.PERMISSION_GRANTED ->
+                            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+
+                        else -> state.setClassReminder(true)
                     }
-                    Switch(
-                        checked = state.classReminderEnabled,
-                        onCheckedChange = { next ->
-                            when {
-                                !next -> state.setClassReminder(false)
-
-                                Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                                    ContextCompat.checkSelfPermission(
-                                        context, Manifest.permission.POST_NOTIFICATIONS
-                                    ) != PackageManager.PERMISSION_GRANTED ->
-                                    notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
-
-                                else -> state.setClassReminder(true)
-                            }
-                        },
-                    )
-                }
-                if (state.classReminderEnabled && !notificationsAllowed) {
-                    Text(
-                        text = "系统通知被关掉了，提醒不会出现。点这里去打开",
-                        style = TextCaption,
-                        color = ErrorRed,
-                        modifier = Modifier
-                            .padding(top = 6.dp)
-                            .clickable {
-                                context.startActivity(
-                                    Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                                        .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-                                )
-                            },
+                },
+            )
+            if (state.classReminderEnabled && !notificationsAllowed) {
+                action("系统通知被关掉了，提醒不会出现。点这里去打开", color = ErrorRed) {
+                    context.startActivity(
+                        Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                            .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName),
                     )
                 }
             }
 
-            HorizontalDivider(
-                color = RowLine,
-                thickness = 1.dp,
-                modifier = Modifier.padding(start = 14.dp),
+            toggle(
+                title = "锁屏 / 顶栏实时实况窗",
+                description = "上课中、课前 90 分钟与 U净洗衣运行中在锁屏和通知栏实时倒计时",
+                checked = state.liveCapsuleEnabled,
+                onCheckedChange = { next ->
+                    if (next && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                        ContextCompat.checkSelfPermission(
+                            context, Manifest.permission.POST_NOTIFICATIONS,
+                        ) != PackageManager.PERMISSION_GRANTED
+                    ) {
+                        notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    }
+                    state.setLiveCapsule(next)
+                },
             )
 
-            Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("锁屏 / 顶栏实时实况窗", style = TextItem, color = InkPrimary)
-                        Text(
-                            "上课中、课前 90 分钟与 U净洗衣运行中在锁屏和通知栏实时倒计时",
-                            style = TextCaption,
-                            color = InkTertiary,
-                        )
+            toggle(
+                title = "上课自动静音 / 震动联动",
+                description = "上课前 2 分钟自动切换，连堂课无缝保持，下课自动恢复原铃声",
+                checked = state.autoMuteEnabled,
+                onCheckedChange = { next ->
+                    state.setAutoMute(next)
+                    if (next && state.autoMuteSilent && !hasDndPermission) {
+                        Toast.makeText(context, "切彻底静音需授权勿扰权限，未授权将自动先用震动模式", Toast.LENGTH_LONG).show()
                     }
-                    Switch(
-                        checked = state.liveCapsuleEnabled,
-                        onCheckedChange = { next ->
-                            if (next && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                                ContextCompat.checkSelfPermission(
-                                    context, Manifest.permission.POST_NOTIFICATIONS
-                                ) != PackageManager.PERMISSION_GRANTED
-                            ) {
-                                notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
-                            }
-                            state.setLiveCapsule(next)
-                        },
-                    )
-                }
-            }
-
-            HorizontalDivider(
-                color = RowLine,
-                thickness = 1.dp,
-                modifier = Modifier.padding(start = 14.dp),
+                },
             )
 
-            Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("上课自动静音 / 震动联动", style = TextItem, color = InkPrimary)
-                        Text(
-                            "上课前 2 分钟自动切换，连堂课无缝保持，下课自动恢复原铃声",
-                            style = TextCaption,
-                            color = InkTertiary,
-                        )
-                    }
-                    Switch(
-                        checked = state.autoMuteEnabled,
-                        onCheckedChange = { next ->
-                            state.setAutoMute(next)
-                            if (next && state.autoMuteSilent && !hasDndPermission) {
-                                Toast.makeText(context, "切彻底静音需授权勿扰权限，未授权将自动先用震动模式", Toast.LENGTH_LONG).show()
-                            }
-                        },
-                    )
-                }
-                if (state.autoMuteEnabled) {
-                    Spacer(Modifier.height(8.dp))
+            if (state.autoMuteEnabled) {
+                val muteOptions = listOf("上课时震动", "彻底静音")
+                control("上课静音模式", *muteOptions.toTypedArray()) { title ->
+                    Text(title, style = TextItem, color = InkPrimary)
+                    Spacer(Modifier.height(Space8))
                     LiquidSegmentedBar(
-                        items = listOf("上课时震动", "彻底静音"),
+                        items = muteOptions,
                         selectedIndex = if (state.autoMuteSilent) 1 else 0,
                         onSelect = { idx ->
                             val wantSilent = idx == 1
@@ -599,38 +440,31 @@ fun SettingsScreen(
                         },
                         compact = true,
                     )
-                    if (state.autoMuteSilent && !hasDndPermission) {
-                        Text(
-                            text = "切换「彻底静音」需要系统勿扰权限，点此去授权（未授权时自动用震动替代）",
-                            style = TextCaption,
-                            color = SemanticBlue,
-                            modifier = Modifier
-                                .padding(top = 6.dp)
-                                .clickable { AutoMuteManager.openDndSettings(context) },
-                        )
+                }
+                if (state.autoMuteSilent && !hasDndPermission) {
+                    action("切换「彻底静音」需要系统勿扰权限，点此去授权（未授权时自动用震动替代）") {
+                        AutoMuteManager.openDndSettings(context)
                     }
                 }
             }
-        }
+        })
 
-        SettingGroup("备份与数据迁移") {
-            SettingRow("导出全部本地备份", "含课表/成绩/学习通/U净/趣智/取件码", editable = true) {
+        add(settingsGroup("备份与数据迁移") {
+            row("导出全部本地备份", "含课表/成绩/学习通/U净/趣智/取件码") {
                 val stamp = LocalDate.now().format(DateTimeFormatter.BASIC_ISO_DATE)
                 backupExporter.launch("xust-helper-backup-$stamp.json")
             }
-            SettingRow("从备份文件恢复", "从旧版升级或换机一键迁移数据", editable = true) {
+            row("从备份文件恢复", "从旧版升级或换机一键迁移数据") {
                 backupImporter.launch(arrayOf("application/json", "*/*"))
             }
             // B-2：自动备份。同步/恢复/导入前会自动快照，保留最近 3 份。
-            val autoSnaps = remember { AutoBackup(context).list() }
-            SettingRow(
-                label = "自动备份",
+            row(
+                title = "自动备份",
                 value = if (autoSnaps.isEmpty()) "暂无（同步或恢复前会自动生成）"
                 else "最近 ${autoSnaps.size} 份 · 最新 ${autoSnaps.first().name.take(13)}",
                 editable = autoSnaps.isNotEmpty(),
-                last = true,
             ) {
-                if (autoSnaps.isEmpty()) return@SettingRow
+                if (autoSnaps.isEmpty()) return@row
                 // 直接用最早一份（最接近"没出错之前"）回滚
                 scope.launch {
                     val target = autoSnaps.first()
@@ -647,19 +481,17 @@ fun SettingsScreen(
                     }
                 }
             }
-        }
+        })
 
-        SettingGroup("关于") {
+        add(settingsGroup("关于") {
             // I：崩溃日志。只存本机，用户可自行决定是否导出给开发者。
-            val crashLogs = remember { CrashGuard.listAll(context) }
-            SettingRow(
-                label = "崩溃日志",
+            row(
+                title = "崩溃日志",
                 value = if (crashLogs.isEmpty()) "暂无记录（应用运行正常）"
                 else "最近 ${crashLogs.size} 次 · ${crashLogs.first().name.removeSuffix(".txt")}",
                 editable = crashLogs.isNotEmpty(),
-                last = crashLogs.isEmpty(),
             ) {
-                if (crashLogs.isEmpty()) return@SettingRow
+                if (crashLogs.isEmpty()) return@row
                 scope.launch {
                     val text = withContext(Dispatchers.IO) {
                         crashLogs.take(3).joinToString("\n\n---\n\n") { it.readText(Charsets.UTF_8) }
@@ -676,12 +508,12 @@ fun SettingsScreen(
                     }
                 }
             }
-            SettingRow(
-                label = "检查软件更新",
+            row(
+                title = "检查软件更新",
                 value = if (checkingUpdate) "正在检查…" else "当前 v$currentVersionName",
                 editable = !checkingUpdate,
             ) {
-                if (checkingUpdate) return@SettingRow
+                if (checkingUpdate) return@row
                 scope.launch {
                     checkingUpdate = true
                     val res = AppUpdater.checkLatestRelease(context)
@@ -702,10 +534,9 @@ fun SettingsScreen(
                     }
                 }
             }
-            SettingRow(
-                label = "GitHub 发布页",
+            row(
+                title = "GitHub 发布页",
                 value = "${AppUpdater.GITHUB_OWNER}/${AppUpdater.GITHUB_REPO}",
-                editable = true,
             ) {
                 runCatching {
                     context.startActivity(
@@ -714,13 +545,76 @@ fun SettingsScreen(
                     )
                 }
             }
-            SettingRow("适配院校", "西安科技大学（正方新教务）", editable = false) {}
-            SettingRow("隐私说明", "不存教务密码，数据仅存本机", editable = false) {}
-            SettingRow("编辑作息时间", "去「课表」页点左侧时间栏", editable = false) {}
-            SettingRow("开源致谢 (MIT)", "timetable · linyu · ujing · xxt · parcel", editable = false, last = true) {}
-        }
+            row("适配院校", "西安科技大学（正方新教务）")
+            row("隐私说明", "不存教务密码，数据仅存本机")
+            row("编辑作息时间", "去「课表」页点左侧时间栏")
+            row("开源致谢 (MIT)", "timetable · linyu · ujing · xxt · parcel")
+        })
+    }
 
-        Spacer(Modifier.height(LocalBottomBarClearance.current + 16.dp))
+    val queryTerms = remember(settingQuery) { settingQueryTerms(settingQuery) }
+    val searching = queryTerms.isNotEmpty()
+    val visibleGroups = filterSettings(groups, queryTerms)
+    val browseScroll = rememberScrollState()
+    val searchScroll = rememberScrollState()
+    val focusManager = LocalFocusManager.current
+    LaunchedEffect(queryTerms) {
+        if (searching) searchScroll.scrollTo(0)
+    }
+
+    // 搜索栏是滚动采样层的兄弟节点，不采样自身。
+    val searchBackdrop = rememberGlassBackdrop()
+    Box(
+        Modifier.fillMaxSize().imePadding().semantics { isTraversalGroup = true },
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .background(Canvas)
+                .prismalBackdrop(searchBackdrop)
+                .verticalScroll(if (searching) searchScroll else browseScroll),
+        ) {
+            Spacer(Modifier.height(TouchTargetMin + Space16)) // 搜索栏高度及上下留白
+            Text(
+                text = "设置",
+                style = TextPageTitle,
+                color = InkPrimary,
+                modifier = Modifier.padding(start = PagePaddingH, top = Space12, bottom = Space2)
+                    .semantics { heading() },
+            )
+            if (searching && visibleGroups.isEmpty()) {
+                SettingsSearchEmpty {
+                    settingQuery = ""
+                    focusManager.clearFocus()
+                }
+            } else {
+                visibleGroups.forEach { group ->
+                    key(group.title) {
+                        SettingGroup(group.title) {
+                            group.items.forEachIndexed { index, item ->
+                                key(item.title) {
+                                    item.content()
+                                    if (index != group.items.lastIndex) SettingDivider()
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(LocalBottomBarClearance.current + Space16))
+        }
+        GlassSearchBar(
+            backdrop = searchBackdrop,
+            query = settingQuery,
+            onQueryChange = { settingQuery = it },
+            isDark = ActivePalette.isDark,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = Space16, vertical = Space8)
+                .semantics {
+                    isTraversalGroup = true
+                    traversalIndex = -1f
+                },
+        )
     }
 
     when (editing) {
@@ -785,20 +679,6 @@ fun SettingsScreen(
             },
         )
     }
-    }  // Box（Prismal 玻璃采样层）
-
-    // ---- 悬浮玻璃搜索栏（真折射）----
-    // 固定在顶部，从下方滚动内容采样；内容流过时会看到折射。
-    com.zhou.kebiao.ui.components.GlassSearchBar(
-        backdrop = searchBackdrop,
-        query = settingQuery,
-        onQueryChange = { settingQuery = it },
-        isDark = ActivePalette.isDark,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 8.dp),
-    )
-    }  // Box
 }
 
 @Composable
@@ -815,6 +695,11 @@ private fun ThemeSwatchCard(
     Column(
         modifier = modifier
             .bouncyClick(pressedScale = 0.94f, onClick = onClick)
+            .semantics {
+                role = Role.RadioButton
+                this.selected = selected
+            }
+            .heightIn(min = TouchTargetMin)
             .clip(RoundedCornerShape(14.dp))
             .background(bg)
             .border(
@@ -853,64 +738,157 @@ const val KEY_GLASS_GL = "glass_gl_refraction"
 
 private enum class SettingField { SEMESTER_NAME, FIRST_MONDAY, TOTAL_WEEKS, WEBVPN_URL }
 
-/**
- * G：设置搜索的查询词。
- *
- * 用 CompositionLocal 向下传，避免给 9 个 SettingGroup 的每个 SettingRow 都加参数。
- * SettingRow 内部读取它决定是否渲染自己。
- */
-val LocalSettingQuery = androidx.compose.runtime.compositionLocalOf { "" }
+private typealias SettingContent = @Composable () -> Unit
 
-/**
- * G：设置搜索栏。
- *
- * 用 OutlinedTextField，和弦式输入，实时过滤（不需要点"搜索"）。
- */
-@Composable
-private fun SettingSearchBar(
-    query: String,
-    onQueryChange: (String) -> Unit,
+private fun settingsGroup(
+    title: String,
+    content: MutableList<SettingSearchItem<SettingContent>>.() -> Unit,
+): SettingSearchGroup<SettingContent> = SettingSearchGroup(title, buildList(builderAction = content))
+
+private fun MutableList<SettingSearchItem<SettingContent>>.row(
+    title: String,
+    value: String,
+    editable: Boolean = true,
+    aliases: List<String> = emptyList(),
+    onClick: (() -> Unit)? = null,
 ) {
-    androidx.compose.material3.OutlinedTextField(
-        value = query,
-        onValueChange = onQueryChange,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 8.dp),
-        singleLine = true,
-        placeholder = { Text("搜索设置项…", style = TextCaption, color = InkTertiary) },
-        textStyle = TextBodySmall,
-        shape = RoundedCornerShape(RadiusCard),
-        trailingIcon = {
-            if (query.isNotBlank()) {
-                Text(
-                    "×",
-                    style = TextItem,
-                    color = InkTertiary,
-                    modifier = Modifier
-                        .bouncyClick(onClick = { onQueryChange("") })
-                        .padding(horizontal = 10.dp, vertical = 4.dp),
-                )
+    add(SettingSearchItem<SettingContent>(title, listOf(value) + aliases) {
+        SettingRow(title, value, onClick = onClick.takeIf { editable })
+    })
+}
+
+private fun MutableList<SettingSearchItem<SettingContent>>.control(
+    title: String,
+    vararg terms: String,
+    content: @Composable (String) -> Unit,
+) {
+    add(SettingSearchItem<SettingContent>(title, terms.toList()) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = CardPadding, vertical = Space12)) {
+            content(title)
+        }
+    })
+}
+
+private fun MutableList<SettingSearchItem<SettingContent>>.toggle(
+    title: String,
+    description: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    add(SettingSearchItem<SettingContent>(title, listOf(description)) {
+        Row(
+            modifier = Modifier.fillMaxWidth()
+                .toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange)
+                .heightIn(min = TouchTargetMin)
+                .padding(horizontal = CardPadding, vertical = Space8),
+            horizontalArrangement = Arrangement.spacedBy(Space8),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space2)) {
+                Text(title, style = TextItem, color = InkPrimary)
+                Text(description, style = TextCaption, color = InkSecondary)
             }
-        },
-    )
+            Switch(checked = checked, onCheckedChange = null)
+        }
+    })
+}
+
+private fun MutableList<SettingSearchItem<SettingContent>>.slider(
+    title: String,
+    value: Int,
+    unit: String,
+    range: IntRange,
+    steps: Int = 0,
+    description: String? = null,
+    aliases: List<String> = emptyList(),
+    onValueChange: (Int) -> Unit,
+) {
+    val formattedValue = "$value$unit"
+    add(SettingSearchItem<SettingContent>(title, listOfNotNull(formattedValue, description) + aliases) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = CardPadding, vertical = Space8)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(title, modifier = Modifier.weight(1f), style = TextItem, color = InkPrimary)
+                Spacer(Modifier.width(Space8))
+                Text(formattedValue, style = TextBodySmall, color = SemanticBlue)
+            }
+            Slider(
+                value = value.toFloat(),
+                onValueChange = { onValueChange(it.roundToInt()) },
+                modifier = Modifier.semantics { contentDescription = title },
+                valueRange = range.first.toFloat()..range.last.toFloat(),
+                steps = steps,
+                colors = SliderDefaults.colors(
+                    thumbColor = SemanticBlue,
+                    activeTrackColor = SemanticBlue,
+                    inactiveTrackColor = DividerLine,
+                ),
+            )
+            if (description != null) Text(description, style = TextCaption, color = InkSecondary)
+        }
+    })
+}
+
+private fun MutableList<SettingSearchItem<SettingContent>>.action(
+    title: String,
+    color: Color? = null,
+    onClick: () -> Unit,
+) {
+    add(SettingSearchItem<SettingContent>(title, emptyList()) {
+        TextButton(
+            onClick = onClick,
+            modifier = Modifier.padding(horizontal = Space4).heightIn(min = TouchTargetMin),
+            contentPadding = PaddingValues(horizontal = Space12, vertical = Space8),
+        ) {
+            Text(title, style = TextCaption.copy(fontWeight = FontWeight.SemiBold), color = color ?: SemanticBlue)
+        }
+    })
+}
+
+@Composable
+private fun SettingsSearchEmpty(onClear: () -> Unit) {
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = PagePaddingH, vertical = Space32),
+        verticalArrangement = Arrangement.spacedBy(Space8),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            "没有找到相关设置",
+            style = TextTitle,
+            color = InkPrimary,
+            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        )
+        Text(
+            "试试“主题”“提醒”或“备份”，也可清除搜索后重新浏览。",
+            style = TextBodySmall,
+            color = InkSecondary,
+            textAlign = TextAlign.Center,
+        )
+        TextButton(onClick = onClear, modifier = Modifier.heightIn(min = TouchTargetMin)) {
+            Text("清除搜索", style = TextItem, color = SemanticBlue)
+        }
+    }
 }
 
 @Composable
 private fun SettingGroup(title: String, content: @Composable ColumnScope.() -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp)) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = Space16)) {
         Row(
-            modifier = Modifier.padding(start = 4.dp, top = 18.dp, bottom = 8.dp),
+            modifier = Modifier.padding(start = Space4, top = Space16, bottom = Space8),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(
                 Modifier
-                    .size(width = 3.5.dp, height = 12.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(Coral)
+                    .size(width = Space4, height = Space12)
+                    .clip(RoundedCornerShape(Space2))
+                    .background(DividerLine)
             )
-            Spacer(Modifier.width(7.dp))
-            Text(title, style = TextBodySmall.copy(fontWeight = FontWeight.SemiBold), color = InkSecondary)
+            Spacer(Modifier.width(Space8))
+            Text(
+                title,
+                style = TextBodySmall.copy(fontWeight = FontWeight.SemiBold),
+                color = InkSecondary,
+                modifier = Modifier.semantics { heading() },
+            )
         }
         Column(
             modifier = Modifier
@@ -932,53 +910,40 @@ private fun SettingGroup(title: String, content: @Composable ColumnScope.() -> U
 private fun SettingRow(
     label: String,
     value: String,
-    editable: Boolean,
-    last: Boolean = false,
-    onClick: () -> Unit,
+    onClick: (() -> Unit)? = null,
 ) {
-    /*
-     * G：设置搜索。
-     *
-     * 不重构 SettingGroup 结构（它接收任意 @Composable 内容，无法逐行过滤），
-     * 改为在 SettingRow 内部读取全局查询词：
-     *  - 查询词非空且本行不匹配 → 整行不渲染（返回空 Column）
-     *  - 匹配则正常渲染，并高亮标题中的命中片段
-     * 这样搜索是"纯附加"能力，不影响现有 9 组的布局代码。
-     */
-    val query = LocalSettingQuery.current
-    if (query.isNotBlank()) {
-        val hit = label.contains(query, ignoreCase = true) ||
-            value.contains(query, ignoreCase = true)
-        if (!hit) return
-    }
-
+    val behavior = if (onClick == null) Modifier else Modifier
+        .bouncyClick(pressedScale = 0.985f, haptic = false, onClick = onClick)
+        .semantics { role = Role.Button }
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .bouncyClick(enabled = editable, pressedScale = 0.985f, haptic = false, onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 14.dp),
+            .then(behavior)
+            .heightIn(min = TouchTargetMin)
+            .padding(horizontal = CardPadding, vertical = Space12),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(label, style = TextItem, color = InkPrimary)
-        Spacer(Modifier.weight(1f))
-        Text(
-            text = value,
-            style = TextBodySmall,
-            color = if (editable) SemanticBlue else InkTertiary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        if (editable) {
-            Text("  ›", style = TextItem, color = InkTertiary)
+        Spacer(Modifier.width(Space8))
+        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = value,
+                modifier = Modifier.weight(1f, fill = false),
+                style = TextBodySmall,
+                color = if (onClick != null) SemanticBlue else InkSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (onClick != null) {
+                Text("  ›", style = TextItem, color = InkSecondary)
+            }
         }
     }
-    if (!last) {
-        HorizontalDivider(
-            color = RowLine,
-            thickness = 1.dp,
-            modifier = Modifier.padding(start = 14.dp),
-        )
-    }
+}
+
+@Composable
+private fun SettingDivider() {
+    HorizontalDivider(color = RowLine, thickness = 1.dp, modifier = Modifier.padding(start = CardPadding))
 }
 
 @Composable

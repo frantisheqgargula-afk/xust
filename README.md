@@ -1,6 +1,6 @@
 # 西科助手（西安科技大学 Android 校园助手）
 
-基于多个 MIT 开源项目扩展开发的西安科技大学原生 Android 校园助手（**v2.2.3**），集液态玻璃动效课表、四款自适应桌面小组件、超星学习通作业 DDL 与任务点看板、历年成绩 GPA 模拟与学分缺口、临潼/雁塔空教室查询、上课自动静音与锁屏实况窗、以及校园生活服务（趣智喝水、U净洗衣定制选项、淘宝/菜鸟 MTOP 主动同步取件码与身份码一键亮码、宿舍快捷入口）于一体，支持应用内一键检查更新。
+基于多个 MIT 开源项目扩展开发的西安科技大学原生 Android 校园助手，集液态玻璃动效课表、四款自适应桌面小组件、超星学习通作业 DDL 与任务点看板、历年成绩 GPA 模拟与学分缺口、临潼/雁塔空教室查询、上课自动静音与锁屏实况窗、以及校园生活服务（趣智喝水、U净洗衣定制选项、淘宝/菜鸟 MTOP 主动同步取件码与身份码一键亮码、宿舍快捷入口）于一体，支持应用内一键检查更新。
 
 ## 核心功能
 
@@ -28,11 +28,11 @@
 
 ## 下载安装
 
-前往 [Releases 页面](https://github.com/frantisheqgargula-afk/xust/releases) 下载最新 `xust-helper-v*-release.apk` 即可安装。
+前往 [最新正式版](https://github.com/frantisheqgargula-afk/xust/releases/latest) 下载 `xust-helper-v*-release.apk` 即可安装。
 
 ## 本地构建
 
-需要 JDK 17+ 与 Android SDK（compileSdk 36.1）。
+需要 JDK 21 与 Android SDK（compileSdk 37.1）。
 
 ```bash
 ./gradlew testDebugUnitTest   # 运行全部 JVM 单元测试

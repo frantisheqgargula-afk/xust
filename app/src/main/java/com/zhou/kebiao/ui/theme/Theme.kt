@@ -31,9 +31,7 @@ private fun buildDynamicPalette(context: Context, dark: Boolean): Pair<AppPalett
         inkTertiary = scheme.outline,
         dividerLine = scheme.outlineVariant,
         rowLine = scheme.outlineVariant.copy(alpha = 0.65f),
-        coralSoft = scheme.primaryContainer,
-        coral = scheme.primary,
-        coralDeep = scheme.primary,
+        // 保留基准主题的警告色，不用壁纸的强调色覆盖错误语义。
         semanticBlue = scheme.primary,
         nextCourseFill = scheme.primaryContainer,
         todayBadge = scheme.primary,

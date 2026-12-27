@@ -330,6 +330,7 @@ data class SavedWasher(
     val lastAvailable: Boolean? = null,
     val lastStatusNote: String = "",
     val lastCheckedAt: String = "",
+    val lastRefreshFailed: Boolean = false,
 ) {
     val displayTitle: String
         get() = alias.ifBlank {
@@ -350,6 +351,7 @@ data class UjingSavedState(
     val activeMacAddress: String = "",
     val activeModuleType: Int = -1,
     val activeWasherTitle: String = "",
+    val paymentReview: UjingPaymentReview? = null,
 ) {
     val isLoggedIn: Boolean get() = token.isNotBlank()
 }

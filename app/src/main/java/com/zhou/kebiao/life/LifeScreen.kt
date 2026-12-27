@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -21,14 +22,13 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
 import com.zhou.kebiao.life.parcel.ParcelPanel
 import com.zhou.kebiao.life.quzhi.QzPanel
 import com.zhou.kebiao.life.ujing.UjingPanel
@@ -38,21 +38,30 @@ import com.zhou.kebiao.ui.components.LocalBottomBarClearance
 import com.zhou.kebiao.ui.components.bouncyClick
 import com.zhou.kebiao.ui.components.liquidTabTransitionSpec
 import com.zhou.kebiao.ui.theme.Canvas
-import com.zhou.kebiao.ui.theme.Coral
+import com.zhou.kebiao.ui.theme.CardPadding
 import com.zhou.kebiao.ui.theme.ElevationCard
+import com.zhou.kebiao.ui.theme.HairlineWidth
 import com.zhou.kebiao.ui.theme.InkPrimary
 import com.zhou.kebiao.ui.theme.InkSecondary
-import com.zhou.kebiao.ui.theme.InkTertiary
 import com.zhou.kebiao.ui.theme.NextCourseFill
+import com.zhou.kebiao.ui.theme.PagePaddingH
 import com.zhou.kebiao.ui.theme.RadiusCard
+import com.zhou.kebiao.ui.theme.RadiusPill
 import com.zhou.kebiao.ui.theme.RowLine
 import com.zhou.kebiao.ui.theme.SemanticBlue
 import com.zhou.kebiao.ui.theme.ShadowSoft
+import com.zhou.kebiao.ui.theme.Space2
+import com.zhou.kebiao.ui.theme.Space4
+import com.zhou.kebiao.ui.theme.Space6
+import com.zhou.kebiao.ui.theme.Space8
+import com.zhou.kebiao.ui.theme.Space12
+import com.zhou.kebiao.ui.theme.Space16
 import com.zhou.kebiao.ui.theme.Surface
 import com.zhou.kebiao.ui.theme.TextBodySmall
 import com.zhou.kebiao.ui.theme.TextCaption
 import com.zhou.kebiao.ui.theme.TextItem
 import com.zhou.kebiao.ui.theme.TextPageTitle
+import com.zhou.kebiao.ui.theme.TouchTargetMin
 
 const val LIFE_TAB_QUZHI = 0
 const val LIFE_TAB_UJING = 1
@@ -82,23 +91,23 @@ fun LifeScreen(
     val context = LocalContext.current
     val pendingParcelCount = state.parcelState.pendingItems.size
     val parcelLabel = if (pendingParcelCount > 0) "快递 ($pendingParcelCount)" else "快递取件"
+    val moduleState = rememberSaveableStateHolder()
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Canvas)
-            .verticalScroll(rememberScrollState()),
+            .background(Canvas),
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 6.dp),
+                .padding(start = PagePaddingH, end = PagePaddingH, top = Space12, bottom = Space4),
         ) {
             Text("校园生活", style = TextPageTitle, color = InkPrimary)
             Text(
-                text = "趣智喝水 · U净洗衣 · 快递取件 · 宿舍服务直达",
+                text = "喝水、洗衣、取件与宿舍服务",
                 style = TextCaption,
-                color = InkTertiary,
+                color = InkSecondary,
             )
         }
 
@@ -107,44 +116,40 @@ fun LifeScreen(
             items = listOf("趣智喝水", "U净洗衣", parcelLabel),
             selectedIndex = selectedSubTab,
             onSelect = onSelectSubTab,
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+            modifier = Modifier.padding(horizontal = PagePaddingH, vertical = Space6),
         )
 
         AnimatedContent(
             targetState = selectedSubTab,
             transitionSpec = { liquidTabTransitionSpec(targetState > initialState) },
+            modifier = Modifier.weight(1f).fillMaxWidth(),
             label = "life_subtab",
         ) { sub ->
-            when (sub) {
-                LIFE_TAB_UJING -> UjingPanel()
-                LIFE_TAB_PARCEL -> ParcelPanel(state = state)
-                else -> QzPanel()
+            moduleState.SaveableStateProvider(sub) {
+                Column(
+                    Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+                ) {
+                    when (sub) {
+                        LIFE_TAB_UJING -> UjingPanel()
+                        LIFE_TAB_PARCEL -> ParcelPanel(state = state)
+                        else -> QzPanel()
+                    }
+                    QuickLaunchSection(
+                        onOpenWeWork = {
+                            if (!launchAnyPackage(context, WEWORK_PACKAGES)) {
+                                Toast.makeText(context, "请安装企业微信，再在工作台查询宿舍费用", Toast.LENGTH_LONG).show()
+                            }
+                        },
+                        onOpenYunDaRen = {
+                            if (!launchAnyPackage(context, YUNDAREN_PACKAGES)) {
+                                Toast.makeText(context, "请安装云达人，再使用校园浴室服务", Toast.LENGTH_LONG).show()
+                            }
+                        },
+                    )
+                    Spacer(Modifier.height(LocalBottomBarClearance.current + Space16))
+                }
             }
         }
-
-        // 宿舍电费 & 云达人洗澡快捷入口
-        QuickLaunchSection(
-            onOpenWeWork = {
-                if (!launchAnyPackage(context, WEWORK_PACKAGES)) {
-                    Toast.makeText(
-                        context,
-                        "未检测到「企业微信」，请先安装后在企业微信内充值宿舍电费/空调费",
-                        Toast.LENGTH_LONG,
-                    ).show()
-                }
-            },
-            onOpenYunDaRen = {
-                if (!launchAnyPackage(context, YUNDAREN_PACKAGES)) {
-                    Toast.makeText(
-                        context,
-                        "未检测到「云达人」App（该应用暂无公开协议，请先安装官方云达人洗澡）",
-                        Toast.LENGTH_LONG,
-                    ).show()
-                }
-            },
-        )
-
-        Spacer(Modifier.height(LocalBottomBarClearance.current + 16.dp))
     }
 }
 
@@ -153,18 +158,18 @@ private fun QuickLaunchSection(
     onOpenWeWork: () -> Unit,
     onOpenYunDaRen: () -> Unit,
 ) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp)) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = PagePaddingH)) {
         Row(
-            modifier = Modifier.padding(start = 4.dp, top = 16.dp, bottom = 7.dp),
+            modifier = Modifier.padding(start = Space4, top = Space16, bottom = Space8),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(
                 Modifier
-                    .size(width = 3.5.dp, height = 12.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(Coral)
+                    .size(width = Space4, height = Space12)
+                    .clip(RoundedCornerShape(Space2))
+                    .background(SemanticBlue)
             )
-            Spacer(Modifier.width(7.dp))
+            Spacer(Modifier.width(Space8))
             Text(
                 "宿舍与洗澡快捷直达",
                 style = TextBodySmall.copy(fontWeight = FontWeight.SemiBold),
@@ -187,18 +192,18 @@ private fun QuickLaunchSection(
             QuickLaunchRow(
                 badge = "电费",
                 title = "企业微信 · 宿舍电费 / 空调费",
-                subtitle = "西科大宿舍电费与空调费在企业微信工作台内查询充值",
+                subtitle = "到企业微信工作台查询或充值",
                 onClick = onOpenWeWork,
             )
             HorizontalDivider(
                 color = RowLine,
-                thickness = 1.dp,
-                modifier = Modifier.padding(start = 14.dp),
+                thickness = HairlineWidth,
+                modifier = Modifier.padding(start = CardPadding),
             )
             QuickLaunchRow(
                 badge = "洗澡",
                 title = "云达人 · 校园浴室洗澡",
-                subtitle = "一键跳转官方云达人（暂无开源协议，保留快捷入口）",
+                subtitle = "在云达人使用校园浴室服务",
                 onClick = onOpenYunDaRen,
             )
         }
@@ -215,15 +220,16 @@ private fun QuickLaunchRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(min = TouchTargetMin)
             .bouncyClick(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 13.dp),
+            .padding(horizontal = CardPadding, vertical = Space12),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
             modifier = Modifier
-                .clip(RoundedCornerShape(10.dp))
+                .clip(RoundedCornerShape(RadiusPill))
                 .background(NextCourseFill)
-                .padding(horizontal = 9.dp, vertical = 6.dp),
+                .padding(horizontal = Space8, vertical = Space6),
             contentAlignment = Alignment.Center,
         ) {
             Text(
@@ -232,13 +238,13 @@ private fun QuickLaunchRow(
                 color = SemanticBlue,
             )
         }
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.width(Space12))
         Column(Modifier.weight(1f)) {
             Text(title, style = TextItem, color = InkPrimary)
-            Spacer(Modifier.height(2.dp))
-            Text(subtitle, style = TextCaption, color = InkTertiary)
+            Spacer(Modifier.height(Space2))
+            Text(subtitle, style = TextCaption, color = InkSecondary)
         }
-        Spacer(Modifier.width(8.dp))
+        Spacer(Modifier.width(Space8))
         Text(
             text = "打开 ›",
             style = TextCaption.copy(fontWeight = FontWeight.SemiBold),

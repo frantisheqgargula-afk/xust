@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -25,6 +26,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -47,8 +49,13 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -61,7 +68,6 @@ import com.zhou.kebiao.ui.components.bouncyClick
 import com.zhou.kebiao.ui.theme.Coral
 import com.zhou.kebiao.ui.theme.DividerLine
 import com.zhou.kebiao.ui.theme.ElevationCard
-import com.zhou.kebiao.ui.theme.ErrorRed
 import com.zhou.kebiao.ui.theme.HeroEnd
 import com.zhou.kebiao.ui.theme.HeroOnBg
 import com.zhou.kebiao.ui.theme.HeroStart
@@ -79,8 +85,9 @@ import com.zhou.kebiao.ui.theme.TextBodySmall
 import com.zhou.kebiao.ui.theme.TextCaption
 import com.zhou.kebiao.ui.theme.TextItem
 import com.zhou.kebiao.ui.theme.TextTitle
-import com.zhou.kebiao.ui.theme.UrgentFill
-import com.zhou.kebiao.ui.theme.UrgentText
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
@@ -125,11 +132,20 @@ fun UjingPanel() {
     var busyMsg by remember { mutableStateOf<String?>(null) }
     var statusTip by remember { mutableStateOf<String?>(null) }
     var pendingBleAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var washerRefreshJob by remember { mutableStateOf<Job?>(null) }
+    var sessionRevision by remember { mutableIntStateOf(0) }
+    var orderRefreshRevision by remember { mutableIntStateOf(0) }
+    var manualOrderRefresh by remember { mutableStateOf(false) }
+
+    fun isBusy(): Boolean = busyMsg != null || washerRefreshJob != null
 
     fun persist(next: UjingSavedState) {
-        api.token = next.token.takeIf { it.isNotBlank() }
-        store.save(next)
-        saved = next
+        val sanitized = if (next.paymentReview != null && next.paymentReview.orderId != next.activeOrderId) {
+            next.copy(paymentReview = null)
+        } else next
+        api.token = sanitized.token.takeIf { it.isNotBlank() }
+        store.save(sanitized)
+        saved = sanitized
     }
 
     fun nowHHmm(): String = LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm"))
@@ -177,23 +193,44 @@ fun UjingPanel() {
 
     fun refreshActiveOrder(silent: Boolean = false) {
         val oid = saved.activeOrderId
-        if (!saved.isLoggedIn || oid.isBlank()) return
+        if (!saved.isLoggedIn || oid.isBlank() || manualOrderRefresh || (!silent && isBusy())) return
+        val session = sessionRevision
+        val revision = ++orderRefreshRevision
+        if (!silent) {
+            manualOrderRefresh = true
+            busyMsg = "正在查询订单状态…"
+        }
         scope.launch {
-            if (!silent) busyMsg = "正在查询订单状态…"
-            runCatching { api.orderDetail(oid).data }
-                .onSuccess { data ->
-                    if (data != null) syncOrderRemain(data)
+            try {
+                val data = queryUjingStatusOrNull { api.orderDetail(oid).data }
+                    ?.takeIf { it.orderId.isBlank() || it.orderId == oid }
+                    ?.let { if (it.orderId.isBlank()) it.copy(orderId = oid) else it }
+                if (session != sessionRevision || oid != saved.activeOrderId || revision != orderRefreshRevision) {
+                    return@launch
                 }
-                .onFailure { if (!silent) statusTip = it.message ?: "查询订单失败" }
-            if (!silent) busyMsg = null
+                if (data != null) {
+                    if (!silent) {
+                        saved = saved.copy(paymentReview = saved.paymentReview?.afterManualOrderCheck(data))
+                    }
+                    syncOrderRemain(data)
+                } else if (!silent) {
+                    saved = saved.copy(paymentReview = saved.paymentReview?.copy(checkedUnpaidOrder = false))
+                    statusTip = "订单状态查询失败，请稍后刷新。"
+                }
+            } finally {
+                if (!silent && session == sessionRevision) {
+                    manualOrderRefresh = false
+                    busyMsg = null
+                }
+            }
         }
     }
 
     fun handleQrCode(rawQr: String, openOrderAfterScan: Boolean = true) {
         val qr = rawQr.trim()
-        if (qr.isBlank()) return
+        if (qr.isBlank() || !saved.isLoggedIn || isBusy()) return
+        busyMsg = "正在识别洗衣机…"
         scope.launch {
-            busyMsg = "正在识别洗衣机…"
             runCatching {
                 val scan = api.scanWasherCode(qr).data?.result
                     ?: error("未能识别该 U净 二维码")
@@ -207,10 +244,7 @@ fun UjingPanel() {
                     macAddress = scan.macAddress.ifBlank { prog?.macAddress.orEmpty() },
                     moduleType = if (scan.moduleType >= 0) scan.moduleType else (prog?.moduleType ?: -1),
                     deviceTypeId = if (scan.deviceTypeId > 0) scan.deviceTypeId else (prog?.deviceTypeId ?: 0),
-                    lastAvailable = scan.createOrderEnabled,
-                    lastStatusNote = if (scan.createOrderEnabled) "空闲可洗" else (scan.reason?.ifBlank { "使用中" } ?: "使用中"),
-                    lastCheckedAt = nowHHmm(),
-                )
+                ).withScanStatus(scan, ::nowHHmm)
                 upsertWasher(washer)
                 if (scan.orderId > 0) {
                     persist(
@@ -241,109 +275,142 @@ fun UjingPanel() {
     }
 
     fun refreshAllWashersIdle() {
-        if (saved.washers.isEmpty()) {
+        if (!saved.isLoggedIn || isBusy()) return
+        val washers = saved.washers
+        if (washers.isEmpty()) {
             statusTip = "先扫描宿舍楼洗衣机二维码添加进来，以后在寝室就能一键查哪台空闲"
             return
         }
-        scope.launch {
-            busyMsg = "正在查询 ${saved.washers.size} 台洗衣机空闲状态…"
-            val updated = saved.washers.map { w ->
-                runCatching {
-                    val scan = api.scanWasherCode(w.qrCode).data?.result
-                    if (scan != null) {
-                        w.copy(
-                            lastAvailable = scan.createOrderEnabled,
-                            lastStatusNote = if (scan.createOrderEnabled) "空闲可洗" else (scan.reason?.ifBlank { "使用中" } ?: "使用中"),
-                            lastCheckedAt = nowHHmm(),
-                        )
-                    } else w
-                }.getOrDefault(w)
+        val session = sessionRevision
+        // 先登记 job，再启动；两处刷新入口都使用同一门闩。
+        val job = scope.launch(start = CoroutineStart.LAZY) {
+            try {
+                val results = refreshWasherStatuses(washers, washerRefreshLimiter, ::nowHHmm) { qrCode ->
+                    api.scanWasherCode(qrCode).data?.result
+                }
+                if (session != sessionRevision) return@launch
+                val current = saved.washers
+                val updated = mergeWasherStatusUpdates(current, results)
+                if (updated != current) persist(saved.copy(washers = updated))
+                val counts = summarizeWasherStatuses(updated)
+                Toast.makeText(
+                    context,
+                    "刷新完成：${counts.available} / ${counts.total} 台空闲" +
+                        (if (counts.failed > 0) "，${counts.failed} 台查询失败" else ""),
+                    Toast.LENGTH_SHORT,
+                ).show()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                if (session == sessionRevision) statusTip = "刷新状态出错，请稍后再试。"
+            } finally {
+                if (washerRefreshJob === coroutineContext[Job]) washerRefreshJob = null
             }
-            persist(saved.copy(washers = updated))
-            busyMsg = null
-            val freeCount = updated.count { it.lastAvailable == true }
-            Toast.makeText(context, "刷新完成：$freeCount / ${updated.size} 台空闲", Toast.LENGTH_SHORT).show()
         }
+        washerRefreshJob = job
+        job.start()
     }
 
     fun openWasherProgram(washer: SavedWasher) {
+        if (isBusy()) return
+        busyMsg = "正在拉取洗衣模式与最新状态…"
         scope.launch {
-            busyMsg = "正在拉取洗衣模式与最新状态…"
-            runCatching {
+            try {
                 val scan = api.scanWasherCode(washer.qrCode).data?.result
                 val prog = api.programInfo(washer.deviceId).data
                     ?: error("未能获取洗衣模式列表")
-                val latest = washer.copy(
-                    storeId = prog.storeId.ifBlank { washer.storeId },
-                    storeName = prog.storeName.ifBlank { washer.storeName },
-                    deviceNo = prog.deviceNo.ifBlank { washer.deviceNo },
-                    macAddress = prog.macAddress.ifBlank { washer.macAddress },
-                    moduleType = if (prog.moduleType >= 0) prog.moduleType else washer.moduleType,
-                    deviceTypeId = if (prog.deviceTypeId > 0) prog.deviceTypeId else washer.deviceTypeId,
-                    lastAvailable = scan?.createOrderEnabled ?: washer.lastAvailable,
-                    lastStatusNote = when (scan?.createOrderEnabled) {
-                        true -> "空闲可洗"
-                        false -> scan.reason?.ifBlank { "使用中" } ?: "使用中"
-                        null -> washer.lastStatusNote
-                    },
-                    lastCheckedAt = nowHHmm(),
-                )
+                // 用户可在查询期间重命名或移除；只更新仍存在的原设备。
+                val current = saved.washers.firstOrNull { it.deviceId == washer.deviceId && it.qrCode == washer.qrCode }
+                    ?: return@launch
+                val latest = current.copy(
+                    storeId = prog.storeId.ifBlank { current.storeId },
+                    storeName = prog.storeName.ifBlank { current.storeName },
+                    deviceNo = prog.deviceNo.ifBlank { current.deviceNo },
+                    macAddress = prog.macAddress.ifBlank { current.macAddress },
+                    moduleType = if (prog.moduleType >= 0) prog.moduleType else current.moduleType,
+                    deviceTypeId = if (prog.deviceTypeId > 0) prog.deviceTypeId else current.deviceTypeId,
+                ).withScanStatus(scan, ::nowHHmm)
                 upsertWasher(latest)
                 if (scan != null && !scan.createOrderEnabled && scan.orderId == 0L) {
                     statusTip = "该机器当前不可下单：${latest.lastStatusNote}"
                 } else {
                     orderSheet = WasherOrderSheetData(latest, prog)
                 }
-            }.onFailure { statusTip = it.message ?: "读取洗衣模式失败" }
-            busyMsg = null
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                statusTip = e.message ?: "读取洗衣模式失败"
+            } finally {
+                busyMsg = null
+            }
         }
     }
 
     fun payOrderWithAlipay(orderId: String) {
+        if (isBusy() || !saved.isLoggedIn || orderId.isBlank() || saved.activeOrderId != orderId) return
+        val previousReview = saved.paymentReview?.takeIf { it.orderId == orderId }
+        if (previousReview != null && !previousReview.mayOfferRetry(activeOrder?.status ?: 0)) return
+
         val activity = LifePermissions.findActivity(context)
         if (activity == null) {
             statusTip = "无法获取当前页面上下文以唤起支付宝"
             return
         }
+        busyMsg = "正在向 U净获取支付宝订单…"
         scope.launch {
-            busyMsg = "正在向 U净获取支付宝订单…"
-            runCatching {
+            fun showPaymentReview(confirmation: UjingPaymentConfirmation, message: String = confirmation.message) {
+                if (saved.activeOrderId != orderId) return
+                persist(saved.copy(paymentReview = UjingPaymentReview(orderId, confirmation)))
+                refreshActiveOrder(silent = true)
+                statusTip = message
+            }
+
+            try {
                 val args = api.payArguments(orderId, channel = "alipay").data
                     ?: error("未获取到支付宝支付参数")
+                if (saved.activeOrderId != orderId) return@launch
                 if (args.skipPay) {
-                    refreshActiveOrder(silent = true)
-                    Toast.makeText(context, "已自动免密支付完成", Toast.LENGTH_SHORT).show()
-                    return@runCatching
+                    showPaymentReview(
+                        UjingPaymentConfirmation.UNCONFIRMED,
+                        "U净提示本次无需在支付宝操作。请刷新订单核对状态，避免重复付款。",
+                    )
+                    return@launch
                 }
                 val orderStr = args.orderStr
                 if (orderStr.isBlank()) error("支付订单串为空")
                 if (!UjingAlipayLauncher.isInstalled(context)) {
                     error("未检测到支付宝客户端，请先安装支付宝")
                 }
+                // 先保留核对标记；即使页面重开，也不会把尚未确认的订单直接呈现为可重复付款。
+                persist(saved.copy(paymentReview = UjingPaymentReview(orderId, UjingPaymentConfirmation.UNCONFIRMED)))
                 busyMsg = "正在拉起支付宝收银台…"
-                val (code, memo) = UjingAlipayLauncher.pay(activity, orderStr)
+                val (code, _) = UjingAlipayLauncher.pay(activity, orderStr)
                 when (code) {
                     UjingAlipayLauncher.ResultStatus.SUCCESS -> {
-                        runCatching { api.payStatusCommon(orderId, "alipay") }
                         busyMsg = "正在确认支付结果…"
-                        repeat(5) {
-                            delay(1_000)
-                            val st = runCatching { api.lastPayStatus(orderId).data }.getOrNull()
-                            if (st?.success == true) return@repeat
+                        queryUjingStatusOrNull { api.payStatusCommon(orderId, "alipay") }
+                        val confirmation = awaitUjingPaymentConfirmation {
+                            api.lastPayStatus(orderId).data
                         }
-                        refreshActiveOrder(silent = true)
-                        Toast.makeText(context, "付款成功！请靠近洗衣机点击「蓝牙启动」", Toast.LENGTH_LONG).show()
+                        showPaymentReview(confirmation)
                     }
                     UjingAlipayLauncher.ResultStatus.USER_CANCELED -> {
-                        statusTip = "已取消支付，你可以稍后在订单卡片继续付款或取消订单"
+                        if (saved.activeOrderId == orderId) {
+                            persist(saved.copy(paymentReview = previousReview?.copy(checkedUnpaidOrder = false)))
+                            statusTip = "已取消本次支付宝支付。"
+                        }
                     }
-                    else -> {
-                        refreshActiveOrder(silent = true)
-                        statusTip = "支付返回状态 $code${if (memo.isNotBlank()) "（$memo）" else ""}，已刷新订单状态确认"
-                    }
+                    else -> showPaymentReview(UjingPaymentConfirmation.UNCONFIRMED)
                 }
-            }.onFailure { statusTip = it.message ?: "拉起支付宝失败" }
-            busyMsg = null
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                statusTip = if (saved.paymentReview?.orderId == orderId) {
+                    UjingPaymentConfirmation.UNCONFIRMED.message
+                } else e.message ?: "拉起支付宝失败"
+            } finally {
+                busyMsg = null
+            }
         }
     }
 
@@ -486,51 +553,82 @@ fun UjingPanel() {
                 onError = { statusTip = it },
             )
         } else {
+            val busy = isBusy()
             UjingHeaderCard(
                 mobile = saved.mobile,
-                washerCount = saved.washers.size,
-                freeCount = saved.washers.count { it.lastAvailable == true },
+                counts = summarizeWasherStatuses(saved.washers),
+                refreshEnabled = !busy,
+                logoutEnabled = busyMsg == null,
                 onRefreshAll = ::refreshAllWashersIdle,
                 onLogout = {
-                    activeOrder = null
-                    countdownSec = 0
-                    LiveCapsuleNotifier.cancelWasherCapsule(context.applicationContext)
-                    persist(UjingSavedState())
+                    if (busyMsg == null) {
+                        sessionRevision++
+                        washerRefreshJob?.cancel()
+                        washerRefreshJob = null
+                        activeOrder = null
+                        countdownSec = 0
+                        orderSheet = null
+                        renamingWasher = null
+                        showManualQr = false
+                        statusTip = null
+                        LiveCapsuleNotifier.cancelWasherCapsule(context.applicationContext)
+                        persist(UjingSavedState())
+                    }
                 },
             )
 
             // 当前进行中/待付款订单卡
-            activeOrder?.takeIf { it.status !in UjingWasherStatus.TERMINAL }?.let { ord ->
+            val currentOrder = activeOrder?.takeIf {
+                it.orderId == saved.activeOrderId && it.status !in UjingWasherStatus.TERMINAL
+            }
+            if (currentOrder != null) {
                 ActiveWasherOrderCard(
-                    order = ord,
-                    title = saved.activeWasherTitle.ifBlank { ord.deviceNo ?: "U净洗衣机" },
+                    order = currentOrder,
+                    title = saved.activeWasherTitle.ifBlank { currentOrder.deviceNo ?: "U净洗衣机" },
                     moduleType = saved.activeModuleType,
                     countdownSec = countdownSec,
-                    busy = busyMsg != null,
-                    onPay = { payOrderWithAlipay(ord.orderId) },
+                    busy = busy,
+                    paymentReview = saved.paymentReview?.takeIf { it.orderId == currentOrder.orderId },
+                    onPay = { payOrderWithAlipay(currentOrder.orderId) },
                     onStartBle = { startActiveWasherBle("startWash") },
                     onSelfCleanBle = { startActiveWasherBle("selfClean") },
                     onSyncBle = ::syncWasherDisplayBle,
                     onRefresh = { refreshActiveOrder(silent = false) },
                     onCancel = {
-                        scope.launch {
+                        if (!isBusy() && saved.activeOrderId == currentOrder.orderId) {
                             busyMsg = "正在取消订单…"
-                            runCatching { api.cancelOrder(ord.orderId) }
-                                .onSuccess {
-                                    activeOrder = null
-                                    LiveCapsuleNotifier.cancelWasherCapsule(context.applicationContext)
-                                    persist(saved.copy(activeOrderId = ""))
-                                    Toast.makeText(context, "订单已取消", Toast.LENGTH_SHORT).show()
-                                }
-                                .onFailure { statusTip = it.message ?: "取消失败" }
-                            busyMsg = null
+                            scope.launch {
+                                runCatching { api.cancelOrder(currentOrder.orderId) }
+                                    .onSuccess {
+                                        activeOrder = null
+                                        LiveCapsuleNotifier.cancelWasherCapsule(context.applicationContext)
+                                        persist(saved.copy(activeOrderId = ""))
+                                        Toast.makeText(context, "订单已取消", Toast.LENGTH_SHORT).show()
+                                    }
+                                    .onFailure { statusTip = it.message ?: "取消失败" }
+                                busyMsg = null
+                            }
                         }
                     },
                 )
+            } else {
+                saved.paymentReview?.let { review ->
+                    Column(Modifier.padding(horizontal = 18.dp, vertical = 6.dp)) {
+                        Text(review.confirmation.message, style = TextBodySmall, color = InkPrimary)
+                        OutlinedButton(
+                            onClick = { refreshActiveOrder(silent = false) },
+                            enabled = !busy,
+                            modifier = Modifier.sizeIn(minHeight = 48.dp),
+                        ) {
+                            Text("刷新订单状态", style = TextCaption)
+                        }
+                    }
+                }
             }
 
-            if (busyMsg != null) {
-                UjingBusyStrip(busyMsg!!)
+            val workMessage = busyMsg ?: if (washerRefreshJob != null) "正在查询洗衣机状态…" else null
+            if (workMessage != null) {
+                UjingBusyStrip(workMessage)
             }
 
             // 快捷操作行
@@ -540,14 +638,14 @@ fun UjingPanel() {
                     .padding(horizontal = 14.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                UjingPillBtn("扫码识机/下单", primary = true, modifier = Modifier.weight(1.1f)) {
-                    qrLauncher.launch(LifePermissions.createQrScanOptions("对准 U净 洗衣机机身二维码"))
+                UjingPillBtn("扫码识机/下单", primary = true, enabled = !busy, modifier = Modifier.weight(1.1f)) {
+                    if (!isBusy()) qrLauncher.launch(LifePermissions.createQrScanOptions("对准 U净 洗衣机机身二维码"))
                 }
-                UjingPillBtn("刷空闲状态", primary = false, modifier = Modifier.weight(0.95f)) {
+                UjingPillBtn("刷空闲状态", primary = false, enabled = !busy, modifier = Modifier.weight(0.95f)) {
                     refreshAllWashersIdle()
                 }
-                UjingPillBtn("输二维码", primary = false, modifier = Modifier.weight(0.8f)) {
-                    showManualQr = true
+                UjingPillBtn("输二维码", primary = false, enabled = !busy, modifier = Modifier.weight(0.8f)) {
+                    if (!isBusy()) showManualQr = true
                 }
             }
 
@@ -562,7 +660,7 @@ fun UjingPanel() {
                 saved.washers.forEach { w ->
                     SavedWasherCard(
                         washer = w,
-                        busy = busyMsg != null,
+                        busy = busy,
                         onOrder = { openWasherProgram(w) },
                         onRename = { renamingWasher = w },
                         onRemove = {
@@ -602,7 +700,11 @@ fun UjingPanel() {
             },
             confirmButton = {
                 TextButton(onClick = {
-                    upsertWasher(w.copy(alias = alias.trim()))
+                    saved.washers.firstOrNull { it.deviceId == w.deviceId }?.let { current ->
+                        persist(saved.copy(washers = saved.washers.map {
+                            if (it.deviceId == current.deviceId) it.copy(alias = alias.trim()) else it
+                        }))
+                    }
                     renamingWasher = null
                 }) {
                     Text("保存", style = TextItem, color = SemanticBlue)
@@ -757,53 +859,45 @@ private fun UjingLoginCard(
 @Composable
 private fun UjingHeaderCard(
     mobile: String,
-    washerCount: Int,
-    freeCount: Int,
+    counts: WasherStatusCounts,
+    refreshEnabled: Boolean,
+    logoutEnabled: Boolean,
     onRefreshAll: () -> Unit,
     onLogout: () -> Unit,
 ) {
-    Row(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 14.dp, vertical = 8.dp)
             .shadow(4.dp, RoundedCornerShape(22.dp), ambientColor = ShadowSoft, spotColor = ShadowSoft)
             .clip(RoundedCornerShape(22.dp))
             .background(Brush.linearGradient(listOf(HeroStart, HeroEnd)))
-            .padding(horizontal = 18.dp, vertical = 16.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .padding(horizontal = 16.dp, vertical = 12.dp),
     ) {
-        Column(Modifier.weight(1f)) {
+        Text("U净校园洗衣 · ${mobile.take(3)}****${mobile.takeLast(4)}", style = TextCaption, color = HeroOnBg)
+        Spacer(Modifier.height(4.dp))
+        Column(Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }) {
             Text(
-                text = "U净校园洗衣 · ${mobile.take(3)}****${mobile.takeLast(4)}",
-                style = TextCaption,
-                color = HeroOnBg.copy(alpha = 0.88f),
-            )
-            Spacer(Modifier.height(6.dp))
-            Text(
-                text = if (washerCount == 0) "扫码收藏本楼洗衣机" else "$freeCount / $washerCount 台空闲",
+                text = if (counts.total == 0) "扫码收藏本楼洗衣机" else "已知空闲 ${counts.available} / ${counts.total} 台",
                 fontSize = 22.sp,
                 fontWeight = FontWeight.Bold,
                 color = HeroOnBg,
             )
+            if (counts.failed > 0) {
+                Text("${counts.failed} 台状态刷新失败", style = TextCaption, color = HeroOnBg)
+            }
         }
-        Column(horizontalAlignment = Alignment.End) {
-            Text(
-                text = "一键查空闲",
-                style = TextCaption.copy(fontWeight = FontWeight.Bold),
-                color = HeroOnBg,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(Color.White.copy(alpha = 0.20f))
-                    .clickable(onClick = onRefreshAll)
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val colors = ButtonDefaults.textButtonColors(
+                contentColor = HeroOnBg,
+                disabledContentColor = HeroOnBg.copy(alpha = 0.60f),
             )
-            Spacer(Modifier.height(6.dp))
-            Text(
-                text = "退出登录",
-                style = TextCaption,
-                color = HeroOnBg.copy(alpha = 0.78f),
-                modifier = Modifier.clickable(onClick = onLogout),
-            )
+            TextButton(onClick = onRefreshAll, enabled = refreshEnabled, colors = colors, modifier = Modifier.sizeIn(minHeight = 48.dp)) {
+                Text("一键查空闲", style = TextCaption.copy(fontWeight = FontWeight.Bold))
+            }
+            TextButton(onClick = onLogout, enabled = logoutEnabled, colors = colors, modifier = Modifier.sizeIn(minHeight = 48.dp)) {
+                Text("退出登录", style = TextCaption)
+            }
         }
     }
 }
@@ -815,6 +909,7 @@ private fun ActiveWasherOrderCard(
     moduleType: Int,
     countdownSec: Int,
     busy: Boolean,
+    paymentReview: UjingPaymentReview?,
     onPay: () -> Unit,
     onStartBle: () -> Unit,
     onSelfCleanBle: () -> Unit,
@@ -827,6 +922,7 @@ private fun ActiveWasherOrderCard(
     val isPaidReady = order.status == UjingWasherStatus.PAID || isSelfCleanDone
     val isRunning = order.running
     val isBle = UjingModuleType.supportsBle(moduleType)
+    val visiblePaymentReview = paymentReview?.takeUnless { isPaidReady || isRunning }
 
     Column(
         modifier = Modifier
@@ -840,7 +936,11 @@ private fun ActiveWasherOrderCard(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(
-                    text = "当前洗衣订单 · ${UjingWasherStatus.displayName(order.status)}",
+                    text = "当前洗衣订单 · " + when {
+                        visiblePaymentReview?.confirmation == UjingPaymentConfirmation.CONFIRMED -> "付款已确认"
+                        visiblePaymentReview != null -> "付款待核对"
+                        else -> UjingWasherStatus.displayName(order.status)
+                    },
                     style = TextCaption.copy(fontWeight = FontWeight.Bold),
                     color = SemanticBlue,
                 )
@@ -865,7 +965,24 @@ private fun ActiveWasherOrderCard(
             }
         }
         Spacer(Modifier.height(10.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (visiblePaymentReview != null) {
+            Text(visiblePaymentReview.confirmation.message, style = TextBodySmall, color = InkPrimary)
+            OutlinedButton(
+                onClick = onRefresh,
+                enabled = !busy,
+                modifier = Modifier.fillMaxWidth().sizeIn(minHeight = 48.dp),
+            ) {
+                Text("刷新订单状态", style = TextItem)
+            }
+            if (visiblePaymentReview.mayOfferRetry(order.status)) {
+                TextButton(onClick = onPay, enabled = !busy, modifier = Modifier.sizeIn(minHeight = 48.dp)) {
+                    Text("核对账单未扣款后付款", style = TextCaption)
+                }
+                TextButton(onClick = onCancel, enabled = !busy, modifier = Modifier.sizeIn(minHeight = 48.dp)) {
+                    Text("取消订单", style = TextCaption)
+                }
+            }
+        } else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (isUnpaid) {
                 Button(onClick = onPay, enabled = !busy, modifier = Modifier.weight(1f)) {
                     Text("支付宝付款", style = TextItem)
@@ -901,89 +1018,6 @@ private fun ActiveWasherOrderCard(
                     Text("刷新订单状态", style = TextCaption)
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun SavedWasherCard(
-    washer: SavedWasher,
-    busy: Boolean,
-    onOrder: () -> Unit,
-    onRename: () -> Unit,
-    onRemove: () -> Unit,
-) {
-    val free = washer.lastAvailable
-    val badgeBg = when (free) {
-        true -> Color(0xFFDCFCE7)
-        false -> UrgentFill
-        null -> SurfaceMuted
-    }
-    val badgeColor = when (free) {
-        true -> Color(0xFF15803D)
-        false -> UrgentText
-        null -> InkTertiary
-    }
-    val badgeText = when (free) {
-        true -> "空闲可洗"
-        false -> washer.lastStatusNote.ifBlank { "使用中" }
-        null -> "待刷新"
-    }
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 5.dp)
-            .shadow(ElevationCard, RoundedCornerShape(RadiusCard), ambientColor = ShadowSoft, spotColor = ShadowSoft)
-            .clip(RoundedCornerShape(RadiusCard))
-            .background(Surface)
-            .padding(14.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = washer.displayTitle,
-                        style = TextItem.copy(fontSize = 15.sp),
-                        color = InkPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = badgeText,
-                        style = TextCaption.copy(fontSize = 11.sp, fontWeight = FontWeight.Bold),
-                        color = badgeColor,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(badgeBg)
-                            .padding(horizontal = 7.dp, vertical = 2.dp),
-                    )
-                }
-                Spacer(Modifier.height(3.dp))
-                Text(
-                    text = buildString {
-                        if (washer.storeName.isNotBlank()) append(washer.storeName).append(" · ")
-                        append(UjingModuleType.label(washer.moduleType))
-                        if (washer.lastCheckedAt.isNotBlank()) append(" · ${washer.lastCheckedAt}更新")
-                    },
-                    style = TextCaption,
-                    color = InkTertiary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            Spacer(Modifier.width(8.dp))
-            Button(onClick = onOrder, enabled = !busy) {
-                Text("选模式", style = TextCaption.copy(fontWeight = FontWeight.Bold))
-            }
-        }
-        Spacer(Modifier.height(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            Text("重命名", style = TextCaption, color = SemanticBlue, modifier = Modifier.clickable(onClick = onRename))
-            Spacer(Modifier.weight(1f))
-            Text("移除", style = TextCaption, color = InkTertiary, modifier = Modifier.clickable(onClick = onRemove))
         }
     }
 }
@@ -1372,20 +1406,22 @@ private fun OptionChip(
 }
 
 @Composable
-private fun UjingPillBtn(label: String, primary: Boolean, modifier: Modifier, onClick: () -> Unit) {
+private fun UjingPillBtn(label: String, primary: Boolean, enabled: Boolean, modifier: Modifier, onClick: () -> Unit) {
     Box(
         modifier = modifier
-            .bouncyClick(onClick = onClick)
             .clip(RoundedCornerShape(12.dp))
-            .background(if (primary) SemanticBlue else Surface)
-            .border(1.dp, if (primary) SemanticBlue else DividerLine, RoundedCornerShape(12.dp))
-            .padding(vertical = 10.dp),
+            .background(if (primary && enabled) SemanticBlue else Surface)
+            .border(1.dp, if (primary && enabled) SemanticBlue else DividerLine, RoundedCornerShape(12.dp))
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .sizeIn(minHeight = 48.dp)
+            .padding(horizontal = 4.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text = label,
             style = TextCaption.copy(fontWeight = FontWeight.SemiBold),
-            color = if (primary) Color.White else InkPrimary,
+            color = if (!enabled) InkTertiary else if (primary) Color.White else InkPrimary,
+            textAlign = TextAlign.Center,
         )
     }
 }
@@ -1415,7 +1451,7 @@ private fun UjingBusyStrip(text: String) {
     ) {
         CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = SemanticBlue)
         Spacer(Modifier.width(10.dp))
-        Text(text, style = TextCaption, color = SemanticBlue)
+        Text(text, style = TextCaption, color = SemanticBlue, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
     }
 }
 
